@@ -422,6 +422,20 @@ export async function setTrackLikedDb(trackId: string, liked: boolean): Promise<
   }
 }
 
+export async function restoreLikedTrackIdsDb(trackIds: string[]): Promise<void> {
+  if (trackIds.length === 0) return;
+  const db = await getDatabase();
+  const baseTime = Date.now();
+  await runInTransaction(db, async () => {
+    for (let i = 0; i < trackIds.length; i++) {
+      await db.runAsync(
+        'INSERT OR IGNORE INTO liked_tracks (track_id, liked_at) VALUES (?, ?)',
+        [trackIds[i], baseTime - i]
+      );
+    }
+  });
+}
+
 export async function getRecentlyPlayedIds(limit = 30): Promise<string[]> {
   const db = await getDatabase();
   const rows = await db.getAllAsync<{ track_id: string }>(
@@ -604,13 +618,13 @@ export const DEFAULT_SETTINGS: AppSettings = {
 };
 
 export const DEFAULT_PROFILE: UserProfile = {
-  name: 'maya',
-  email: 'maya@musify.app',
-  playlistsCount: 23,
-  followersCount: 58,
-  followingCount: 43,
-  favoriteArtists: ['Lana Del Rey', 'Marvin Gaye', 'FKA twigs'],
-  favoritePodcasts: ['Indie Weekly', 'Sound Design Daily'],
+  name: 'Listener',
+  email: '',
+  playlistsCount: 0,
+  followersCount: 0,
+  followingCount: 0,
+  favoriteArtists: [],
+  favoritePodcasts: [],
   isGuest: false,
   onboarded: false,
 };

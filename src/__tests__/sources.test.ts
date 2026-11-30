@@ -7,7 +7,7 @@ import { hearthisSourceProvider, mapHearThisTrack } from '@/services/sources/hea
 import { jamendoSourceProvider } from '@/services/sources/jamendoSource';
 import { parseFilenameMetadata, scanDeviceAudio } from '@/services/sources/localSource';
 import { mapRadioStation, radioSourceProvider } from '@/services/sources/radioSource';
-import { filterVisibleTracks } from '@/services/sources/sourceRegistry';
+import { fetchDiscoveryFeed, filterVisibleTracks } from '@/services/sources/sourceRegistry';
 import { DEFAULT_SETTINGS } from '@/services/storage/database';
 import { useSettingsStore } from '@/store/useSettingsStore';
 
@@ -360,6 +360,27 @@ describe('music source mappers & local scanner', () => {
           hiddenTrackIds: [hidden.id],
         }).map((t) => t.id)
       ).toEqual([clean.id]);
+    });
+
+    it('populates recommendedTracks in fetchDiscoveryFeed when favoriteGenres are provided', async () => {
+      global.fetch = jest.fn(async (url: RequestInfo | URL) => {
+        const u = String(url);
+        if (u.includes('api.audius.co')) {
+          return { ok: true, json: async () => ({ data: ['https://discovery.audius.co'] }) };
+        }
+        if (u.includes('tracks/search') && u.includes('Synthwave')) {
+          return {
+            ok: true,
+            json: async () => ({
+              data: [{ id: 'rec-1', title: 'Neon Sunset', duration: 200, genre: 'Synthwave' }],
+            }),
+          };
+        }
+        return { ok: true, json: async () => ({ data: [], results: [], response: { docs: [] } }) };
+      }) as unknown as typeof fetch;
+
+      const feed = await fetchDiscoveryFeed({ favoriteGenres: ['Synthwave'] });
+      expect(feed.recommendedTracks.some((t) => t.id === 'audius:rec-1')).toBe(true);
     });
   });
 });

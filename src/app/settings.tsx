@@ -17,6 +17,10 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { DockedMiniPlayerFooter } from '@/components/DockedMiniPlayerFooter';
 import { ProfileAvatar } from '@/components/ProfileAvatar';
 import { FontFamily, Palette, Spacing } from '@/constants/theme';
+import {
+  exportLibraryBackup,
+  importLibraryBackupFromFile,
+} from '@/services/storage/backup';
 import { useDownloadStore } from '@/store/useDownloadStore';
 import { useLibraryStore } from '@/store/useLibraryStore';
 import { useAppTheme, useSettingsStore } from '@/store/useSettingsStore';
@@ -178,18 +182,67 @@ export default function SettingsScreen() {
       onPress: () => router.push('/queue'),
     },
     {
-      label: 'Account',
-      value: profile.isGuest ? 'Guest session' : profile.email,
+      label: 'Export Library Backup',
+      value: 'Save playlists, likes & settings to JSON',
+      onPress: async () => {
+        try {
+          const res = await exportLibraryBackup();
+          if (!res.canceled) {
+            Alert.alert(
+              'Backup Saved',
+              `Exported ${res.playlistsCount} playlist(s) and ${res.likedCount} liked song(s).`
+            );
+          }
+        } catch (err) {
+          Alert.alert(
+            'Export Failed',
+            err instanceof Error ? err.message : 'Unable to export backup.'
+          );
+        }
+      },
+    },
+    {
+      label: 'Restore Library Backup',
+      value: 'Import playlists, likes & settings from JSON',
+      onPress: async () => {
+        try {
+          const res = await importLibraryBackupFromFile();
+          if (!res.canceled) {
+            if (!settings.offlineOnly) {
+              useLibraryStore.getState().refreshDiscovery().catch(() => {});
+            }
+            Alert.alert(
+              'Backup Restored',
+              `Imported ${res.playlistsImported} playlist(s) and ${res.likedImported} liked song(s).`
+            );
+          }
+        } catch (err) {
+          Alert.alert(
+            'Restore Failed',
+            err instanceof Error ? err.message : 'Unable to restore backup.'
+          );
+        }
+      },
+    },
+    {
+      label: 'Local Profile & Welcome Setup',
+      value: profile.isGuest
+        ? 'Guest session (stored on device)'
+        : `${profile.name} · Stored locally`,
       onPress: () =>
-        Alert.alert('Account', `Signed in as ${profile.name}`, [
+        Alert.alert('Local Profile', `Using local profile "${profile.name}".`, [
           {
-            text: 'Replay Onboarding',
+            text: 'Edit Profile',
+            onPress: () => router.push('/profile'),
+          },
+          {
+            text: 'Replay Setup',
             onPress: async () => {
               await resetToOnboarding();
               router.replace('/onboarding/start');
             },
           },
-          { text: 'OK' },
+          { text: 'Close', style: 'cancel' },
         ]),
     },
   ];

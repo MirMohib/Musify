@@ -13,12 +13,14 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { ONBOARDING_PODCASTS } from '@/data/seedCatalog';
 import { FontFamily, Palette, Radii, Spacing } from '@/constants/theme';
+import { useLibraryStore } from '@/store/useLibraryStore';
 import { useSettingsStore } from '@/store/useSettingsStore';
 
 export default function ChoosePodcastsScreen() {
   const router = useRouter();
   const insets = useSafeAreaInsets();
   const completeOnboarding = useSettingsStore((s) => s.completeOnboarding);
+  const refreshDiscovery = useLibraryStore((s) => s.refreshDiscovery);
 
   const [query, setQuery] = useState('');
   const [selected, setSelected] = useState<string[]>([]);
@@ -37,13 +39,19 @@ export default function ChoosePodcastsScreen() {
 
   const handleFinish = async () => {
     await completeOnboarding({ favoritePodcasts: selected });
+    if (!useSettingsStore.getState().settings.offlineOnly) {
+      refreshDiscovery().catch(() => {});
+    }
     router.replace('/(tabs)');
   };
 
   return (
     <View style={[styles.root, { paddingTop: insets.top }]}>
       <View style={styles.header}>
-        <Text style={styles.title}>Now choose some{'\n'}podcasts.</Text>
+        <Pressable onPress={() => router.back()} style={styles.backCircle} hitSlop={10}>
+          <Ionicons name="chevron-back" size={18} color={Palette.white} />
+        </Pressable>
+        <Text style={styles.title}>Now choose some{'\n'}shows &amp; vibes.</Text>
       </View>
 
       <View style={styles.searchBox}>
@@ -105,8 +113,17 @@ const styles = StyleSheet.create({
   },
   header: {
     paddingHorizontal: Spacing.xl,
-    paddingTop: Spacing.lg,
+    paddingTop: Spacing.sm,
     paddingBottom: Spacing.md,
+    gap: Spacing.md,
+  },
+  backCircle: {
+    width: 32,
+    height: 32,
+    borderRadius: 16,
+    backgroundColor: '#0A0A0A',
+    alignItems: 'center',
+    justifyContent: 'center',
   },
   title: {
     fontFamily: FontFamily.bold,

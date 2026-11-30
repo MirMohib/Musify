@@ -1,9 +1,11 @@
-import { FontAwesome, Ionicons } from '@expo/vector-icons';
+import { Ionicons } from '@expo/vector-icons';
 import { Image } from 'expo-image';
 import { LinearGradient } from 'expo-linear-gradient';
 import { useRouter } from 'expo-router';
-import React from 'react';
+import React, { useState } from 'react';
 import {
+  ActivityIndicator,
+  Alert,
   Pressable,
   ScrollView,
   StyleSheet,
@@ -15,19 +17,47 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { MusifyLogo } from '@/components/MusifyLogo';
 import { FigmaAssets } from '@/constants/figmaAssets';
 import { FontFamily, Palette, Radii } from '@/constants/theme';
+import { importLibraryBackupFromFile } from '@/services/storage/backup';
+import { useLibraryStore } from '@/store/useLibraryStore';
 import { useSettingsStore } from '@/store/useSettingsStore';
 
 export default function StartScreen() {
   const router = useRouter();
   const insets = useSafeAreaInsets();
   const completeOnboarding = useSettingsStore((s) => s.completeOnboarding);
+  const refreshDiscovery = useLibraryStore((s) => s.refreshDiscovery);
+  const [restoring, setRestoring] = useState(false);
 
-  const handleSocialOrGuest = async (label: string) => {
+  const handleGuest = async () => {
     await completeOnboarding({
-      name: label === 'Guest' ? 'Guest' : 'maya',
-      isGuest: label === 'Guest',
+      name: 'Guest',
+      email: '',
+      isGuest: true,
     });
     router.replace('/(tabs)');
+  };
+
+  const handleRestoreBackup = async () => {
+    setRestoring(true);
+    try {
+      const res = await importLibraryBackupFromFile();
+      if (res.canceled) return;
+      if (!useSettingsStore.getState().settings.offlineOnly) {
+        refreshDiscovery().catch(() => {});
+      }
+      Alert.alert(
+        'Backup Restored',
+        `Imported ${res.playlistsImported} playlist(s) and ${res.likedImported} liked song(s).`
+      );
+      router.replace('/(tabs)');
+    } catch (err) {
+      Alert.alert(
+        'Restore Failed',
+        err instanceof Error ? err.message : 'Unable to read backup file.'
+      );
+    } finally {
+      setRestoring(false);
+    }
   };
 
   return (
@@ -35,7 +65,7 @@ export default function StartScreen() {
       <ScrollView
         contentContainerStyle={[
           styles.scrollContent,
-          { paddingBottom: Math.max(insets.bottom, 24) },
+          { paddingBottom: Math.max(insets.bottom, 28) },
         ]}
         bounces={false}
         showsVerticalScrollIndicator={false}
@@ -58,49 +88,41 @@ export default function StartScreen() {
 
         <View style={styles.body}>
           <Text style={styles.headline}>
-            Millions of Songs.{'\n'}Free on Musify.
+            Your Music.{'\n'}Free &amp; Offline-First.
+          </Text>
+          <Text style={styles.subtitle}>
+            Stream Creative Commons &amp; open music, play local device audio, and keep your library on your device—no account required.
           </Text>
 
           <Pressable
             onPress={() => router.push('/onboarding/signup')}
             style={({ pressed }) => [styles.primaryBtn, pressed && { opacity: 0.85 }]}
           >
-            <Text style={styles.primaryBtnText}>Sign up free</Text>
+            <Text style={styles.primaryBtnText}>Set up profile</Text>
           </Pressable>
 
           <Pressable
-            onPress={() => handleSocialOrGuest('Google')}
+            onPress={handleRestoreBackup}
+            disabled={restoring}
             style={({ pressed }) => [styles.outlineBtn, pressed && { opacity: 0.75 }]}
           >
-            <FontAwesome name="google" size={18} color="#EA4335" style={styles.btnIcon} />
-            <Text style={styles.outlineBtnText}>Continue with Google</Text>
+            {restoring ? (
+              <ActivityIndicator size="small" color={Palette.offWhite} style={styles.btnIcon} />
+            ) : (
+              <Ionicons
+                name="cloud-upload-outline"
+                size={19}
+                color={Palette.offWhite}
+                style={styles.btnIcon}
+              />
+            )}
+            <Text style={styles.outlineBtnText}>
+              {restoring ? 'Restoring backup...' : 'Restore from backup'}
+            </Text>
           </Pressable>
 
           <Pressable
-            onPress={() => handleSocialOrGuest('Facebook')}
-            style={({ pressed }) => [styles.outlineBtn, pressed && { opacity: 0.75 }]}
-          >
-            <FontAwesome name="facebook-official" size={20} color="#1877F2" style={styles.btnIcon} />
-            <Text style={styles.outlineBtnText}>Continue with Facebook</Text>
-          </Pressable>
-
-          <Pressable
-            onPress={() => handleSocialOrGuest('Apple')}
-            style={({ pressed }) => [styles.outlineBtn, pressed && { opacity: 0.75 }]}
-          >
-            <Ionicons name="logo-apple" size={20} color={Palette.white} style={styles.btnIcon} />
-            <Text style={styles.outlineBtnText}>Continue with Apple</Text>
-          </Pressable>
-
-          <Pressable
-            onPress={() => router.push('/onboarding/login')}
-            style={({ pressed }) => [styles.loginBtn, pressed && { opacity: 0.7 }]}
-          >
-            <Text style={styles.loginText}>Log in</Text>
-          </Pressable>
-
-          <Pressable
-            onPress={() => handleSocialOrGuest('Guest')}
+            onPress={handleGuest}
             style={({ pressed }) => [styles.guestBtn, pressed && { opacity: 0.7 }]}
           >
             <Text style={styles.guestText}>Skip &amp; continue as Guest</Text>
@@ -144,6 +166,14 @@ const styles = StyleSheet.create({
     lineHeight: 35,
     color: Palette.white,
     textAlign: 'center',
+    marginBottom: 12,
+  },
+  subtitle: {
+    fontFamily: FontFamily.regular,
+    fontSize: 13.5,
+    lineHeight: 20,
+    color: Palette.mutedText,
+    textAlign: 'center',
     marginBottom: 28,
   },
   primaryBtn: {
@@ -182,23 +212,14 @@ const styles = StyleSheet.create({
     fontSize: 15.5,
     color: Palette.offWhite,
   },
-  loginBtn: {
-    marginTop: 8,
-    paddingVertical: 10,
-    paddingHorizontal: 24,
-  },
-  loginText: {
-    fontFamily: FontFamily.bold,
-    fontSize: 17,
-    color: Palette.offWhite,
-  },
   guestBtn: {
-    marginTop: 2,
-    paddingVertical: 6,
+    marginTop: 10,
+    paddingVertical: 10,
+    paddingHorizontal: 20,
   },
   guestText: {
-    fontFamily: FontFamily.medium,
-    fontSize: 13,
+    fontFamily: FontFamily.semiBold,
+    fontSize: 14,
     color: Palette.mutedText,
   },
 });

@@ -82,6 +82,7 @@ const EMPTY_FEED: DiscoveryFeed = {
   hearthisTracks: [],
   radioTracks: [],
   customTracks: [],
+  recommendedTracks: [],
   allTracks: [],
 };
 
@@ -200,6 +201,7 @@ export const useLibraryStore = create<LibraryState>((set, get) => ({
           hearthisTracks: clearList(state.discoveryFeed.hearthisTracks),
           radioTracks: clearList(state.discoveryFeed.radioTracks),
           customTracks: clearList(state.discoveryFeed.customTracks),
+          recommendedTracks: clearList(state.discoveryFeed.recommendedTracks),
           allTracks: clearList(state.discoveryFeed.allTracks),
         },
       };
@@ -230,6 +232,9 @@ export const useLibraryStore = create<LibraryState>((set, get) => ({
           t.id === trackId ? { ...t, dominantColor } : t
         ),
         customTracks: state.discoveryFeed.customTracks.map((t) =>
+          t.id === trackId ? { ...t, dominantColor } : t
+        ),
+        recommendedTracks: state.discoveryFeed.recommendedTracks.map((t) =>
           t.id === trackId ? { ...t, dominantColor } : t
         ),
         allTracks: state.discoveryFeed.allTracks.map((t) =>
@@ -291,6 +296,7 @@ export const useLibraryStore = create<LibraryState>((set, get) => ({
         hearthisTracks: withoutHidden(state.discoveryFeed.hearthisTracks),
         radioTracks: withoutHidden(state.discoveryFeed.radioTracks),
         customTracks: withoutHidden(state.discoveryFeed.customTracks),
+        recommendedTracks: withoutHidden(state.discoveryFeed.recommendedTracks),
         allTracks: withoutHidden(state.discoveryFeed.allTracks),
       },
     }));
@@ -462,11 +468,12 @@ export const useLibraryStore = create<LibraryState>((set, get) => ({
   refreshDiscovery: async () => {
     set({ isLoadingFeed: true });
     try {
-      const settings = useSettingsStore.getState().settings;
+      const { settings, profile } = useSettingsStore.getState();
       const feed = await fetchDiscoveryFeed({
         explicitContent: settings.explicitContent,
         hiddenTrackIds: get().hiddenTrackIds,
         dataSaver: settings.dataSaver,
+        favoriteGenres: profile.favoriteArtists,
       });
       if (feed.allTracks.length > 0) {
         get().registerTracks(feed.allTracks);

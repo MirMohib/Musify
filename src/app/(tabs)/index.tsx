@@ -125,6 +125,15 @@ export default function HomeScreen() {
     [discoveryFeed.customTracks, explicitContent, hiddenTrackIds]
   );
 
+  const recommendedTracks = useMemo(
+    () =>
+      filterVisibleTracks(discoveryFeed.recommendedTracks, {
+        explicitContent,
+        hiddenTrackIds,
+      }),
+    [discoveryFeed.recommendedTracks, explicitContent, hiddenTrackIds]
+  );
+
   const ccTracks = useMemo(
     () =>
       filterVisibleTracks(
@@ -365,6 +374,8 @@ export default function HomeScreen() {
       )}
 
       {/* Horizontal Shelves */}
+      {showMusic && renderCardShelf('Picked for you', recommendedTracks, 'Picked for you')}
+
       {showMusic && renderCardShelf('From Your Server', customTrending, 'From Your Server', true)}
 
       {showMusic && renderCardShelf('Trending Now', musicTrending, 'Trending Now', true)}

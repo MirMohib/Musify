@@ -181,36 +181,50 @@ export interface DiscoveryFeed {
   hearthisTracks: Track[];
   radioTracks: Track[];
   customTracks: Track[];
+  recommendedTracks: Track[];
   allTracks: Track[];
 }
 
 export async function fetchDiscoveryFeed(
-  filterOptions?: TrackFilterOptions & { dataSaver?: boolean }
+  filterOptions?: TrackFilterOptions & { dataSaver?: boolean; favoriteGenres?: string[] }
 ): Promise<DiscoveryFeed> {
   const limitMain = filterOptions?.dataSaver ? 6 : 10;
   const limitSecondary = filterOptions?.dataSaver ? 5 : 8;
+  const primaryGenre = filterOptions?.favoriteGenres?.find((g) => g.trim().length > 0)?.trim();
 
-  const [audiusTracks, jamendoTracks, archiveTracks, hearthisTracks, radioTracks, customTracks] =
-    await Promise.all([
-      audiusSourceProvider.getTrending
-        ? audiusSourceProvider.getTrending(limitMain).catch(() => [])
-        : Promise.resolve([]),
-      jamendoSourceProvider.isConfigured() && jamendoSourceProvider.getTrending
-        ? jamendoSourceProvider.getTrending(limitSecondary).catch(() => [])
-        : Promise.resolve([]),
-      archiveSourceProvider.getTrending
-        ? archiveSourceProvider.getTrending(limitSecondary).catch(() => [])
-        : Promise.resolve([]),
-      hearthisSourceProvider.getTrending
-        ? hearthisSourceProvider.getTrending(limitSecondary).catch(() => [])
-        : Promise.resolve([]),
-      radioSourceProvider.getTrending
-        ? radioSourceProvider.getTrending(filterOptions?.dataSaver ? 4 : 6).catch(() => [])
-        : Promise.resolve([]),
-      customApiSourceProvider.isConfigured() && customApiSourceProvider.getTrending
-        ? customApiSourceProvider.getTrending(limitMain).catch(() => [])
-        : Promise.resolve([]),
-    ]);
+  const [
+    audiusTracks,
+    jamendoTracks,
+    archiveTracks,
+    hearthisTracks,
+    radioTracks,
+    customTracks,
+    genreMatches,
+  ] = await Promise.all([
+    audiusSourceProvider.getTrending
+      ? audiusSourceProvider.getTrending(limitMain).catch(() => [])
+      : Promise.resolve([]),
+    jamendoSourceProvider.isConfigured() && jamendoSourceProvider.getTrending
+      ? jamendoSourceProvider.getTrending(limitSecondary).catch(() => [])
+      : Promise.resolve([]),
+    archiveSourceProvider.getTrending
+      ? archiveSourceProvider.getTrending(limitSecondary).catch(() => [])
+      : Promise.resolve([]),
+    hearthisSourceProvider.getTrending
+      ? hearthisSourceProvider.getTrending(limitSecondary).catch(() => [])
+      : Promise.resolve([]),
+    radioSourceProvider.getTrending
+      ? radioSourceProvider.getTrending(filterOptions?.dataSaver ? 4 : 6).catch(() => [])
+      : Promise.resolve([]),
+    customApiSourceProvider.isConfigured() && customApiSourceProvider.getTrending
+      ? customApiSourceProvider.getTrending(limitMain).catch(() => [])
+      : Promise.resolve([]),
+    primaryGenre
+      ? searchAllSources(primaryGenre, false, 'all', filterOptions)
+          .then((r) => r.tracks.slice(0, 12))
+          .catch(() => [])
+      : Promise.resolve([]),
+  ]);
 
   const filter = (list: Track[]) => filterVisibleTracks(list, filterOptions);
   const fAudius = filter(audiusTracks);
@@ -220,14 +234,32 @@ export async function fetchDiscoveryFeed(
   const fRadio = filter(radioTracks);
   const fCustom = filter(customTracks);
 
-  const allTracks = [
-    ...fCustom,
-    ...fAudius,
-    ...fHearthis,
-    ...fJamendo,
-    ...fArchive,
-    ...fRadio,
-  ];
+  // Merge explicit search hits for user's top picked genre with matching genres in trending
+  const genreKeywords = (filterOptions?.favoriteGenres ?? []).map((g) => g.toLowerCase());
+  const seenRec = new Set<string>();
+  const fRecommended: Track[] = [];
+  for (const t of genreMatches) {
+    if (!seenRec.has(t.id)) {
+      seenRec.add(t.id);
+      fRecommended.push(t);
+    }
+  }
+  if (genreKeywords.length > 0) {
+    for (const t of [...fCustom, ...fAudius, ...fHearthis, ...fJamendo]) {
+      if (seenRec.has(t.id)) continue;
+      const hay = `${t.genre ?? ''} ${t.title} ${t.album ?? ''}`.toLowerCase();
+      if (genreKeywords.some((kw) => hay.includes(kw))) {
+        seenRec.add(t.id);
+        fRecommended.push(t);
+      }
+    }
+  }
+
+  const dedupAllMap = new Map<string, Track>();
+  for (const t of [...fCustom, ...fAudius, ...fHearthis, ...fJamendo, ...fArchive, ...fRadio, ...fRecommended]) {
+    if (!dedupAllMap.has(t.id)) dedupAllMap.set(t.id, t);
+  }
+  const allTracks = Array.from(dedupAllMap.values());
   if (allTracks.length > 0) {
     upsertTracks(allTracks).catch(() => {});
   }
@@ -239,6 +271,7 @@ export async function fetchDiscoveryFeed(
     hearthisTracks: fHearthis,
     radioTracks: fRadio,
     customTracks: fCustom,
+    recommendedTracks: fRecommended.slice(0, 12),
     allTracks,
   };
 }

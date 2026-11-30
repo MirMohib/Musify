@@ -57,21 +57,7 @@ jest.mock('expo-file-system', () => {
     uri: string;
     exists = false;
     size = 0;
-    constructor(...parts: Array<string | { uri: string }>) {
-      this.uri = parts
-        .map((p) => (typeof p === 'string' ? p : p.uri))
-        .join('/')
-        .replace(/\/+/g, '/');
-    }
-    copy = jest.fn();
-    delete = jest.fn(() => {
-      this.exists = false;
-    });
-  }
-
-  class MockDirectory {
-    uri: string;
-    exists = true;
+    private content = '';
     constructor(...parts: Array<string | { uri: string }>) {
       this.uri = parts
         .map((p) => (typeof p === 'string' ? p : p.uri))
@@ -81,6 +67,33 @@ jest.mock('expo-file-system', () => {
     create = jest.fn(() => {
       this.exists = true;
     });
+    write = jest.fn(async (data: string) => {
+      this.content = typeof data === 'string' ? data : '';
+      this.exists = true;
+      this.size = this.content.length;
+    });
+    text = jest.fn(async () => this.content);
+    copy = jest.fn();
+    delete = jest.fn(() => {
+      this.exists = false;
+      this.content = '';
+    });
+  }
+
+  class MockDirectory {
+    uri: string;
+    exists = true;
+    static pickDirectoryAsync = jest.fn(async () => new MockDirectory('content://picked/backups'));
+    constructor(...parts: Array<string | { uri: string }>) {
+      this.uri = parts
+        .map((p) => (typeof p === 'string' ? p : p.uri))
+        .join('/')
+        .replace(/\/+/g, '/');
+    }
+    create = jest.fn(() => {
+      this.exists = true;
+    });
+    createFile = jest.fn((name: string) => new MockFile(this.uri, name));
   }
 
   const MockDownloadTask = jest.fn(

@@ -48,7 +48,7 @@ export default function ChooseArtistsScreen() {
           <Ionicons name="chevron-back" size={18} color={Palette.white} />
         </Pressable>
         <Text style={styles.title} numberOfLines={2}>
-          Choose 3 or more artists you like.
+          Pick 3 or more genres you like.
         </Text>
         <View style={{ width: 32 }} />
       </View>

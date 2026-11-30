@@ -3,6 +3,7 @@ import { LinearGradient } from 'expo-linear-gradient';
 import { useRouter } from 'expo-router';
 import React, { useState } from 'react';
 import {
+  Alert,
   Modal,
   Pressable,
   ScrollView,
@@ -17,6 +18,10 @@ import { DockedMiniPlayerFooter } from '@/components/DockedMiniPlayerFooter';
 import { pickProfileAvatarUri, ProfileAvatar } from '@/components/ProfileAvatar';
 import { TrackArtwork } from '@/components/TrackArtwork';
 import { FontFamily, Palette, Radii, Spacing } from '@/constants/theme';
+import {
+  exportLibraryBackup,
+  importLibraryBackupFromFile,
+} from '@/services/storage/backup';
 import { useLibraryStore } from '@/store/useLibraryStore';
 import { useAppTheme, useSettingsStore } from '@/store/useSettingsStore';
 import { hexWithAlpha } from '@/utils/format';
@@ -27,6 +32,7 @@ export default function ProfileScreen() {
   const theme = useAppTheme();
   const profile = useSettingsStore((s) => s.profile);
   const updateProfile = useSettingsStore((s) => s.updateProfile);
+  const refreshDiscovery = useLibraryStore((s) => s.refreshDiscovery);
   const playlists = useLibraryStore((s) => s.playlists);
   const likedTrackIds = useLibraryStore((s) => s.likedTrackIds);
   const recentlyPlayedIds = useLibraryStore((s) => s.recentlyPlayedIds);
@@ -34,11 +40,57 @@ export default function ProfileScreen() {
 
   const [editing, setEditing] = useState(false);
   const [draftName, setDraftName] = useState(profile.name);
+  const [busyBackup, setBusyBackup] = useState(false);
 
   const handlePickPhoto = async () => {
     const uri = await pickProfileAvatarUri();
     if (uri) {
       await updateProfile({ avatarUri: uri });
+    }
+  };
+
+  const handleExportBackup = async () => {
+    if (busyBackup) return;
+    setBusyBackup(true);
+    try {
+      const res = await exportLibraryBackup();
+      if (!res.canceled) {
+        Alert.alert(
+          'Backup Saved',
+          `Exported ${res.playlistsCount} playlist(s), ${res.likedCount} liked song(s), and ${res.tracksCount} track reference(s).`
+        );
+      }
+    } catch (err) {
+      Alert.alert(
+        'Export Failed',
+        err instanceof Error ? err.message : 'Unable to export backup.'
+      );
+    } finally {
+      setBusyBackup(false);
+    }
+  };
+
+  const handleRestoreBackup = async () => {
+    if (busyBackup) return;
+    setBusyBackup(true);
+    try {
+      const res = await importLibraryBackupFromFile();
+      if (!res.canceled) {
+        if (!useSettingsStore.getState().settings.offlineOnly) {
+          refreshDiscovery().catch(() => {});
+        }
+        Alert.alert(
+          'Backup Restored',
+          `Imported ${res.playlistsImported} playlist(s) and ${res.likedImported} liked song(s).`
+        );
+      }
+    } catch (err) {
+      Alert.alert(
+        'Restore Failed',
+        err instanceof Error ? err.message : 'Unable to import backup.'
+      );
+    } finally {
+      setBusyBackup(false);
     }
   };
 
@@ -68,6 +120,9 @@ export default function ProfileScreen() {
               accessibilityLabel="Change profile photo"
             />
             <Text style={[styles.userName, { color: theme.text }]}>{profile.name}</Text>
+            <Text style={[styles.profileBadge, { color: theme.textSecondary }]}>
+              {profile.isGuest ? 'Guest Profile · Stored on device' : 'Local Profile · Stored on device'}
+            </Text>
             <View style={styles.actionPills}>
               <Pressable
                 onPress={() => {
@@ -102,6 +157,52 @@ export default function ProfileScreen() {
             </View>
           </View>
         </LinearGradient>
+
+        {profile.favoriteArtists.length > 0 && (
+          <View style={styles.genresSection}>
+            <Text style={[styles.sectionTitle, { color: theme.text }]}>Favorite Genres</Text>
+            <View style={styles.genreChips}>
+              {profile.favoriteArtists.map((genre) => (
+                <View
+                  key={genre}
+                  style={[styles.genreChip, { backgroundColor: theme.surfaceElevated }]}
+                >
+                  <Text style={[styles.genreChipText, { color: theme.text }]}>{genre}</Text>
+                </View>
+              ))}
+            </View>
+          </View>
+        )}
+
+        <View style={styles.backupCardWrap}>
+          <View style={[styles.backupCard, { backgroundColor: theme.surfaceElevated }]}>
+            <Text style={[styles.backupTitle, { color: theme.text }]}>Library Backup</Text>
+            <Text style={[styles.backupSub, { color: theme.textSecondary }]}>
+              Export or restore your playlists, liked songs, followed artists, and settings as a portable JSON file.
+            </Text>
+            <View style={styles.backupActions}>
+              <Pressable
+                onPress={handleExportBackup}
+                disabled={busyBackup}
+                style={[styles.backupBtn, { backgroundColor: Palette.brandGreen }]}
+              >
+                <Ionicons name="download-outline" size={16} color="#121212" />
+                <Text style={styles.backupBtnPrimaryText}>Export Backup</Text>
+              </Pressable>
+              <Pressable
+                onPress={handleRestoreBackup}
+                disabled={busyBackup}
+                style={[
+                  styles.backupBtn,
+                  { borderWidth: 1, borderColor: hexWithAlpha(theme.text, 0.3) },
+                ]}
+              >
+                <Ionicons name="cloud-upload-outline" size={16} color={theme.text} />
+                <Text style={[styles.backupBtnText, { color: theme.text }]}>Restore</Text>
+              </Pressable>
+            </View>
+          </View>
+        </View>
 
         <Text style={[styles.sectionTitle, { color: theme.text }]}>Playlists</Text>
         {playlists.length === 0 ? (
@@ -212,6 +313,70 @@ const styles = StyleSheet.create({
     fontFamily: FontFamily.bold,
     fontSize: 22,
     marginTop: Spacing.md,
+  },
+  profileBadge: {
+    fontFamily: FontFamily.medium,
+    fontSize: 12.5,
+    marginTop: 4,
+  },
+  genresSection: {
+    marginBottom: Spacing.lg,
+  },
+  genreChips: {
+    flexDirection: 'row',
+    flexWrap: 'wrap',
+    gap: 8,
+    paddingHorizontal: Spacing.lg,
+  },
+  genreChip: {
+    paddingHorizontal: 12,
+    paddingVertical: 6,
+    borderRadius: Radii.pill,
+  },
+  genreChipText: {
+    fontFamily: FontFamily.medium,
+    fontSize: 12.5,
+  },
+  backupCardWrap: {
+    paddingHorizontal: Spacing.lg,
+    marginBottom: Spacing.xl,
+  },
+  backupCard: {
+    borderRadius: Radii.lg,
+    padding: Spacing.lg,
+    gap: 8,
+  },
+  backupTitle: {
+    fontFamily: FontFamily.bold,
+    fontSize: 16,
+  },
+  backupSub: {
+    fontFamily: FontFamily.regular,
+    fontSize: 12.5,
+    lineHeight: 18,
+  },
+  backupActions: {
+    flexDirection: 'row',
+    gap: 10,
+    marginTop: 6,
+  },
+  backupBtn: {
+    flex: 1,
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: 6,
+    paddingVertical: 10,
+    borderRadius: Radii.pill,
+  },
+  backupBtnPrimaryText: {
+    fontFamily: FontFamily.bold,
+    fontSize: 13,
+    color: '#121212',
+  },
+  backupBtnText: {
+    fontFamily: FontFamily.semiBold,
+    fontSize: 13,
   },
   actionPills: {
     flexDirection: 'row',

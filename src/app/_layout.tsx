@@ -139,7 +139,6 @@ export default function RootLayout() {
         <Stack.Screen name="settings" />
         <Stack.Screen name="onboarding/start" options={{ animation: 'fade' }} />
         <Stack.Screen name="onboarding/signup" />
-        <Stack.Screen name="onboarding/login" />
         <Stack.Screen name="onboarding/choose-artists" />
         <Stack.Screen name="onboarding/choose-podcasts" />
         <Stack.Screen
