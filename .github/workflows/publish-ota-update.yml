@@ -46,7 +46,7 @@ jobs:
           HAS_URL=$(node -e "const c = require('./app.json'); console.log(Boolean(c.expo?.updates?.url && c.expo?.extra?.eas?.projectId));")
           if [ -z "$EXPO_TOKEN" ] || [ "$HAS_URL" != "true" ]; then
             echo "configured=false" >> "$GITHUB_OUTPUT"
-            echo "OTA skipped: add EXPO_TOKEN repo secret and run 'npx eas init && npx eas update:configure' in app.json first."
+            echo "OTA skipped: add EXPO_TOKEN repo secret and run 'npx eas-cli init && npx eas-cli update:configure' in app.json first."
             if [ "${{ github.event_name }}" = "workflow_dispatch" ]; then
               exit 1
             fi

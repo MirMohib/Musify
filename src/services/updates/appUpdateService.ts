@@ -104,7 +104,7 @@ export async function checkForOtaUpdate(
       updateId: null,
       createdAt: null,
       message:
-        'Direct OTA updates are not linked yet. Link this project with `npx eas init` and rebuild once.',
+        'Direct OTA updates are not linked yet. Link this project with `npx eas-cli init` and rebuild once.',
     };
   }
 

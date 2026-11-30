@@ -43,9 +43,9 @@ Musify uses `expo-updates` ([appUpdateService.ts](src/services/updates/appUpdate
 
 1. Link your Expo account & project:
    ```bash
-   npx eas login
-   npx eas init
-   npx eas update:configure
+   npx eas-cli login
+   npx eas-cli init
+   npx eas-cli update:configure
    ```
 2. Add an `EXPO_TOKEN` repository secret on GitHub (for [publish-ota-update.yml](.github/workflows/publish-ota-update.yml)).
 3. Rebuild and distribute the APK/IPA once so devices include your `extra.eas.projectId` and `updates.url`.
@@ -54,6 +54,6 @@ Musify uses `expo-updates` ([appUpdateService.ts](src/services/updates/appUpdate
 
 - From GitHub Actions: run **Publish OTA Update** (or push changes on `main`), or run locally:
   ```bash
-  npx eas update --branch production --message "Fix player bug"
+  npx eas-cli update --branch production --message "Fix player bug"
   ```
 - Note: Rebuild APK/IPA only when changing native dependencies/permissions or bumping `expo.version` in [app.json](app.json).
