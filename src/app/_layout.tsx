@@ -9,10 +9,12 @@ import { Stack, useRouter, useSegments } from 'expo-router';
 import * as SplashScreen from 'expo-splash-screen';
 import { StatusBar } from 'expo-status-bar';
 import React, { useCallback, useEffect, useState } from 'react';
-import { Alert } from 'react-native';
+import { Alert, AppState } from 'react-native';
 import { SafeAreaProvider } from 'react-native-safe-area-context';
 
 import { AppEntranceLoader } from '@/components/AppEntranceLoader';
+import { AppUpdateBanner } from '@/components/AppUpdateBanner';
+import { useAppUpdateStore } from '@/store/useAppUpdateStore';
 import { useDownloadStore } from '@/store/useDownloadStore';
 import { useLibraryStore } from '@/store/useLibraryStore';
 import { usePlayerStore } from '@/store/usePlayerStore';
@@ -48,6 +50,8 @@ export default function RootLayout() {
   const playbackError = usePlayerStore((s) => s.playbackError);
   const clearError = usePlayerStore((s) => s.clearError);
   const onboarded = useSettingsStore((s) => s.profile.onboarded);
+  const offlineOnly = useSettingsStore((s) => s.settings.offlineOnly);
+  const checkUpdatesInBackground = useAppUpdateStore((s) => s.checkInBackground);
   const theme = useAppTheme();
 
   useEffect(() => {
@@ -101,6 +105,17 @@ export default function RootLayout() {
       Alert.alert('Playback Notice', playbackError, [{ text: 'OK', onPress: clearError }]);
     }
   }, [playbackError, clearError]);
+
+  useEffect(() => {
+    if (!storesReady || offlineOnly) return;
+    checkUpdatesInBackground().catch(() => {});
+    const sub = AppState.addEventListener('change', (nextState) => {
+      if (nextState === 'active') {
+        checkUpdatesInBackground().catch(() => {});
+      }
+    });
+    return () => sub.remove();
+  }, [storesReady, offlineOnly, checkUpdatesInBackground]);
 
   const coreReady = fontsLoaded && storesReady;
   const preloadSettled = !isLoadingFeed && !isScanningDevice;
@@ -194,6 +209,8 @@ export default function RootLayout() {
         />
         </Stack>
       )}
+
+      {coreReady && entranceFinished && <AppUpdateBanner />}
 
       {!entranceFinished && (
         <AppEntranceLoader

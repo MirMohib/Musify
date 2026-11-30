@@ -193,3 +193,23 @@ jest.mock('react-native-webview', () => {
     default: RN.View,
   };
 });
+
+jest.mock('expo-updates', () => ({
+  isEnabled: false,
+  isEmbeddedLaunch: true,
+  updateId: null,
+  channel: null,
+  runtimeVersion: '1.0.0',
+  createdAt: null,
+  checkForUpdateAsync: jest.fn(async () => ({
+    isAvailable: false,
+    isRollBackToEmbedded: false,
+    reason: 'noUpdateAvailable',
+  })),
+  fetchUpdateAsync: jest.fn(async () => ({
+    isNew: false,
+    isRollBackToEmbedded: false,
+  })),
+  reloadAsync: jest.fn(async () => undefined),
+}));
+

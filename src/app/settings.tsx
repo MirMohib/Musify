@@ -21,6 +21,8 @@ import {
   exportLibraryBackup,
   importLibraryBackupFromFile,
 } from '@/services/storage/backup';
+import { getAppUpdateMetadata } from '@/services/updates/appUpdateService';
+import { useAppUpdateStore } from '@/store/useAppUpdateStore';
 import { useDownloadStore } from '@/store/useDownloadStore';
 import { useLibraryStore } from '@/store/useLibraryStore';
 import { useAppTheme, useSettingsStore } from '@/store/useSettingsStore';
@@ -45,6 +47,10 @@ export default function SettingsScreen() {
   const updateSettings = useSettingsStore((s) => s.updateSettings);
   const resetToOnboarding = useSettingsStore((s) => s.resetToOnboarding);
   const totalBytesUsed = useDownloadStore((s) => s.totalBytesUsed);
+  const updateStatus = useAppUpdateStore((s) => s.status);
+  const checkManually = useAppUpdateStore((s) => s.checkManually);
+  const applyUpdate = useAppUpdateStore((s) => s.applyUpdate);
+  const updateMeta = getAppUpdateMetadata();
   const [customModalOpen, setCustomModalOpen] = useState(false);
   const [customUrlDraft, setCustomUrlDraft] = useState(settings.customApiUrl);
   const [customAllowDlDraft, setCustomAllowDlDraft] = useState(settings.customApiDownloadable);
@@ -100,6 +106,66 @@ export default function SettingsScreen() {
 
   const currentThemeLabel =
     THEMES.find((t) => t.id === settings.themeMode)?.label ?? 'Dark';
+
+  const appUpdatesSubtitle = (() => {
+    if (updateStatus === 'checking') return 'Checking for updates...';
+    if (updateStatus === 'downloading') return 'Downloading & installing update...';
+    if (updateStatus === 'available') return 'New update ready · Tap to install';
+    const patchLabel = updateMeta.shortUpdateId
+      ? `OTA ${updateMeta.shortUpdateId}`
+      : updateMeta.enabled
+        ? 'Embedded build'
+        : 'OTA unlinked';
+    const channelLabel = updateMeta.channel ? ` · ${updateMeta.channel}` : '';
+    return `v${updateMeta.appVersion} · ${patchLabel}${channelLabel} · Tap to check`;
+  })();
+
+  const handleCheckUpdates = async () => {
+    if (settings.offlineOnly) {
+      Alert.alert(
+        'Offline Only Mode',
+        'Disable "Offline only" to check for over-the-air app updates.',
+      );
+      return;
+    }
+    if (updateStatus === 'downloading' || updateStatus === 'checking') {
+      return;
+    }
+
+    const res = await checkManually();
+    if (res.status === 'available') {
+      Alert.alert(
+        'Update Available',
+        'A newer version of Musify is available. Download and restart now?',
+        [
+          { text: 'Later', style: 'cancel' },
+          {
+            text: 'Update Now',
+            onPress: () => {
+              applyUpdate().catch(() => {});
+            },
+          },
+        ],
+      );
+      return;
+    }
+
+    if (res.status === 'up-to-date') {
+      const patchNote = updateMeta.shortUpdateId
+        ? ` (OTA ${updateMeta.shortUpdateId})`
+        : '';
+      Alert.alert(
+        'Musify Is Up to Date',
+        `Running v${updateMeta.appVersion}${patchNote}.\n\n${res.message}`,
+      );
+      return;
+    }
+
+    Alert.alert(
+      res.status === 'disabled' ? 'OTA Setup Required' : 'Update Check Failed',
+      res.message,
+    );
+  };
 
   const rows: {
     label: string;
@@ -244,6 +310,11 @@ export default function SettingsScreen() {
           },
           { text: 'Close', style: 'cancel' },
         ]),
+    },
+    {
+      label: 'App Updates',
+      value: appUpdatesSubtitle,
+      onPress: handleCheckUpdates,
     },
   ];
 

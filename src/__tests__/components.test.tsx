@@ -3,12 +3,14 @@ import React from 'react';
 import { SafeAreaProvider } from 'react-native-safe-area-context';
 
 import { AppEntranceLoader } from '@/components/AppEntranceLoader';
+import { AppUpdateBanner } from '@/components/AppUpdateBanner';
 import { MiniPlayer } from '@/components/MiniPlayer';
 import { AddToPlaylistModal } from '@/components/PlaylistModal';
 import { ProfileAvatar } from '@/components/ProfileAvatar';
 import { ProfileDrawer } from '@/components/ProfileDrawer';
 import { SleepTimerSheet } from '@/components/SleepTimerSheet';
 import { SongTile } from '@/components/SongTile';
+import { useAppUpdateStore } from '@/store/useAppUpdateStore';
 import { useDownloadStore } from '@/store/useDownloadStore';
 import { useLibraryStore } from '@/store/useLibraryStore';
 import { usePlayerStore } from '@/store/usePlayerStore';
@@ -219,5 +221,47 @@ describe('UI components', () => {
 
     expect(getByText('Settings and privacy')).toBeTruthy();
     expect(getByText('Developed by MirMohib')).toBeTruthy();
+  });
+
+  it('renders AppUpdateBanner when an update is available and handles Later / Update Now', async () => {
+    useAppUpdateStore.getState().reset();
+    const { queryByText, rerender, getByText, getByTestId } = await render(
+      <SafeAreaProvider initialMetrics={TEST_METRICS}>
+        <AppUpdateBanner />
+      </SafeAreaProvider>
+    );
+    expect(queryByText('Update Available')).toBeNull();
+
+    const applySpy = jest.fn(async () => ({
+      status: 'ready' as const,
+      applied: true,
+      updateId: 'ota-1',
+      message: 'Update downloaded. Restarting Musify...',
+    }));
+
+    await act(async () => {
+      useAppUpdateStore.setState({
+        bannerVisible: true,
+        status: 'available',
+        statusMessage: 'A new version of Musify is ready.',
+        applyUpdate: applySpy,
+      });
+    });
+
+    await rerender(
+      <SafeAreaProvider initialMetrics={TEST_METRICS}>
+        <AppUpdateBanner />
+      </SafeAreaProvider>
+    );
+
+    expect(getByText('Update Available')).toBeTruthy();
+    expect(getByText('A new version of Musify is ready.')).toBeTruthy();
+
+    await fireEvent.press(getByTestId('ota-apply-button'));
+    expect(applySpy).toHaveBeenCalledTimes(1);
+
+    await fireEvent.press(getByTestId('ota-dismiss-button'));
+    expect(useAppUpdateStore.getState().bannerVisible).toBe(false);
+    expect(useAppUpdateStore.getState().dismissed).toBe(true);
   });
 });

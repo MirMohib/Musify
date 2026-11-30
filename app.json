@@ -7,6 +7,16 @@
     "icon": "./assets/images/icon.png",
     "scheme": "musify",
     "userInterfaceStyle": "dark",
+    "runtimeVersion": {
+      "policy": "appVersion"
+    },
+    "updates": {
+      "checkAutomatically": "ON_ERROR_RECOVERY",
+      "fallbackToCacheTimeout": 0,
+      "requestHeaders": {
+        "expo-channel-name": "production"
+      }
+    },
     "ios": {
       "supportsTablet": true,
       "bundleIdentifier": "com.mohib.musify",
@@ -66,6 +76,7 @@
           ]
         }
       ],
+      "expo-updates",
       "./plugins/withCleartextTraffic"
     ],
     "experiments": {
