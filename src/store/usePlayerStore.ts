@@ -22,6 +22,8 @@ interface PlayerState {
   currentTrack: Track | null;
   queue: Track[];
   currentIndex: number;
+  playHistory: number[];
+  loadedTrackId: string | null;
   contextTitle: string;
   isPlaying: boolean;
   isBuffering: boolean;
@@ -36,7 +38,12 @@ interface PlayerState {
   initialized: boolean;
 
   initAudio: () => void;
-  playTrack: (track: Track, queue?: Track[], contextTitle?: string) => Promise<void>;
+  playTrack: (
+    track: Track,
+    queue?: Track[],
+    contextTitle?: string,
+    options?: { recordHistory?: boolean }
+  ) => Promise<void>;
   togglePlayPause: () => Promise<void>;
   next: () => Promise<void>;
   previous: () => Promise<void>;
@@ -56,11 +63,23 @@ interface PlayerState {
 
 let sleepTimerHandle: ReturnType<typeof setTimeout> | null = null;
 let audioUnsubscribe: (() => void) | null = null;
+let playRequestSeq = 0;
+
+function stripDeletedDownloadAssets(track: Track, deletedIds: Set<string>): Track {
+  if (!deletedIds.has(track.id)) return track;
+  return {
+    ...track,
+    localArtworkUri: undefined,
+    localUri: track.sourceId === 'local' ? track.localUri : undefined,
+  };
+}
 
 export const usePlayerStore = create<PlayerState>((set, get) => ({
   currentTrack: null,
   queue: [],
   currentIndex: 0,
+  playHistory: [],
+  loadedTrackId: null,
   contextTitle: '',
   isPlaying: false,
   isBuffering: false,
@@ -109,34 +128,56 @@ export const usePlayerStore = create<PlayerState>((set, get) => ({
     set({ initialized: true });
   },
 
-  playTrack: async (track, queue, contextTitle) => {
+  playTrack: async (track, queue, contextTitle, options) => {
     get().initAudio();
+    const requestSeq = ++playRequestSeq;
     const activeQueue = queue && queue.length > 0 ? queue : [track];
     const foundIndex = activeQueue.findIndex((t) => t.id === track.id);
     const nextIndex = foundIndex >= 0 ? foundIndex : 0;
+    const recordHistory = options?.recordHistory ?? true;
 
-    set({
-      currentTrack: track,
-      queue: activeQueue,
-      currentIndex: nextIndex,
-      contextTitle: contextTitle ?? track.album ?? track.artist,
-      positionMs: 0,
-      durationMs: track.durationMs,
-      isBuffering: true,
-      playbackError: null,
+    set((state) => {
+      const sameQueue =
+        state.queue.length === activeQueue.length &&
+        state.queue.every((item, idx) => item.id === activeQueue[idx]?.id);
+      const nextHistory =
+        recordHistory && sameQueue && state.currentTrack && state.currentIndex !== nextIndex
+          ? [...state.playHistory, state.currentIndex].slice(-50)
+          : sameQueue
+            ? state.playHistory
+            : [];
+
+      return {
+        currentTrack: track,
+        queue: activeQueue,
+        currentIndex: nextIndex,
+        playHistory: nextHistory,
+        loadedTrackId: null,
+        contextTitle: contextTitle ?? track.album ?? track.artist,
+        positionMs: 0,
+        durationMs: track.durationMs,
+        isBuffering: true,
+        playbackError: null,
+      };
     });
 
     try {
       const settings = useSettingsStore.getState().settings;
       const downloadRec = useDownloadStore.getState().downloads[track.id];
       const playableUri = await resolvePlayableUri(track, settings, downloadRec);
+      if (requestSeq !== playRequestSeq) return;
+
       await audioService.loadAndPlay(playableUri, track);
+      if (requestSeq !== playRequestSeq) return;
+
       useLibraryStore.getState().recordPlayed(track).catch(() => {});
-      set({ isPlaying: true, isBuffering: false });
+      set({ isPlaying: true, isBuffering: false, loadedTrackId: track.id });
     } catch (err) {
+      if (requestSeq !== playRequestSeq) return;
       set({
         isPlaying: false,
         isBuffering: false,
+        loadedTrackId: null,
         playbackError: err instanceof Error ? err.message : 'Unable to play this track.',
       });
     }
@@ -144,11 +185,10 @@ export const usePlayerStore = create<PlayerState>((set, get) => ({
 
   togglePlayPause: async () => {
     get().initAudio();
-    const { isPlaying, currentTrack, queue, contextTitle, positionMs } = get();
+    const { isPlaying, currentTrack, queue, contextTitle, loadedTrackId } = get();
     if (!currentTrack) return;
 
-    // If initial seeded track was never loaded into the native player yet
-    if (positionMs === 0 && !isPlaying) {
+    if (loadedTrackId !== currentTrack.id) {
       await get().playTrack(currentTrack, queue, contextTitle);
       return;
     }
@@ -163,14 +203,29 @@ export const usePlayerStore = create<PlayerState>((set, get) => ({
   },
 
   next: async () => {
-    const { queue, currentIndex, shuffle, repeatMode, contextTitle } = get();
+    const { queue, currentIndex, shuffle, repeatMode, contextTitle, playHistory } = get();
     if (queue.length === 0) return;
 
     let nextIndex = currentIndex + 1;
     if (shuffle && queue.length > 1) {
-      do {
-        nextIndex = Math.floor(Math.random() * queue.length);
-      } while (nextIndex === currentIndex);
+      const recentSet = new Set([currentIndex, ...playHistory.slice(-(queue.length - 1))]);
+      const unplayedIndices: number[] = [];
+      for (let i = 0; i < queue.length; i++) {
+        if (!recentSet.has(i)) unplayedIndices.push(i);
+      }
+
+      if (unplayedIndices.length > 0) {
+        nextIndex = unplayedIndices[Math.floor(Math.random() * unplayedIndices.length)];
+      } else if (repeatMode === 'all') {
+        do {
+          nextIndex = Math.floor(Math.random() * queue.length);
+        } while (nextIndex === currentIndex);
+      } else {
+        await audioService.pause();
+        await audioService.seekTo(0);
+        set({ isPlaying: false, positionMs: 0, playHistory: [] });
+        return;
+      }
     } else if (nextIndex >= queue.length) {
       if (repeatMode === 'all') {
         nextIndex = 0;
@@ -189,7 +244,8 @@ export const usePlayerStore = create<PlayerState>((set, get) => ({
   },
 
   previous: async () => {
-    const { queue, currentIndex, positionMs, contextTitle } = get();
+    const { queue, currentIndex, positionMs, contextTitle, repeatMode, shuffle, playHistory } =
+      get();
     if (queue.length === 0) return;
 
     if (positionMs > 3000) {
@@ -197,10 +253,25 @@ export const usePlayerStore = create<PlayerState>((set, get) => ({
       return;
     }
 
+    if (shuffle && playHistory.length > 0) {
+      const prevIndex = playHistory[playHistory.length - 1];
+      const prevTrack = queue[prevIndex];
+      if (prevTrack) {
+        set({ playHistory: playHistory.slice(0, -1) });
+        await get().playTrack(prevTrack, queue, contextTitle, { recordHistory: false });
+        return;
+      }
+    }
+
+    if (currentIndex === 0 && repeatMode !== 'all') {
+      await get().seekTo(0);
+      return;
+    }
+
     const prevIndex = currentIndex > 0 ? currentIndex - 1 : queue.length - 1;
     const prevTrack = queue[prevIndex];
     if (prevTrack) {
-      await get().playTrack(prevTrack, queue, contextTitle);
+      await get().playTrack(prevTrack, queue, contextTitle, { recordHistory: false });
     }
   },
 
@@ -320,3 +391,26 @@ export const usePlayerStore = create<PlayerState>((set, get) => ({
 
   clearError: () => set({ playbackError: null }),
 }));
+
+useDownloadStore.subscribe((state, prevState) => {
+  const deletedIds = new Set<string>();
+  for (const id of Object.keys(prevState.downloads)) {
+    if (!state.downloads[id]) {
+      deletedIds.add(id);
+    }
+  }
+  if (deletedIds.size === 0) return;
+
+  usePlayerStore.setState((player) => {
+    const hasMatch =
+      (player.currentTrack && deletedIds.has(player.currentTrack.id)) ||
+      player.queue.some((t) => deletedIds.has(t.id));
+    if (!hasMatch) return player;
+    return {
+      currentTrack: player.currentTrack
+        ? stripDeletedDownloadAssets(player.currentTrack, deletedIds)
+        : null,
+      queue: player.queue.map((t) => stripDeletedDownloadAssets(t, deletedIds)),
+    };
+  });
+});

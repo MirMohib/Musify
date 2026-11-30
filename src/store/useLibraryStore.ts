@@ -14,6 +14,7 @@ import {
   getAllStoredTracks,
   getKvJson,
   getLikedTrackIds,
+  getPlayCountsDb,
   getPlaylists,
   getRecentlyPlayedIds,
   getRecentSearchesDb,
@@ -31,12 +32,16 @@ import { useSettingsStore } from '@/store/useSettingsStore';
 import type { Playlist, Track } from '@/types/music';
 
 const CLEAN_V2_KEY = 'musify_clean_v2';
+const HIDDEN_TRACKS_KEY = 'musify_hidden_tracks_v1';
+const FOLLOWED_ARTISTS_KEY = 'musify_followed_artists_v1';
 
 interface LibraryState {
   tracksById: Record<string, Track>;
   playlists: Playlist[];
   likedTrackIds: string[];
   recentlyPlayedIds: string[];
+  playCountsByTrackId: Record<string, number>;
+  followedArtists: string[];
   discoveryFeed: DiscoveryFeed;
   isLoadingFeed: boolean;
   isScanningDevice: boolean;
@@ -47,10 +52,13 @@ interface LibraryState {
 
   hydrate: () => Promise<void>;
   registerTracks: (tracks: Track[]) => void;
+  clearTrackDownloadAssets: (trackIds: string[]) => void;
   updateTrackColor: (trackId: string, dominantColor: string) => Promise<void>;
   toggleLike: (track: Track) => Promise<boolean>;
   likeAllTracks: (tracks: Track[]) => Promise<void>;
-  hideTrack: (trackId: string) => void;
+  hideTrack: (trackId: string) => Promise<void>;
+  unhideTrack: (trackId: string) => Promise<void>;
+  toggleFollowArtist: (artistName: string) => Promise<boolean>;
   recordPlayed: (track: Track) => Promise<void>;
 
   createPlaylist: (name: string, description?: string) => Promise<Playlist>;
@@ -73,6 +81,7 @@ const EMPTY_FEED: DiscoveryFeed = {
   archiveTracks: [],
   hearthisTracks: [],
   radioTracks: [],
+  customTracks: [],
   allTracks: [],
 };
 
@@ -81,6 +90,8 @@ export const useLibraryStore = create<LibraryState>((set, get) => ({
   playlists: [],
   likedTrackIds: [],
   recentlyPlayedIds: [],
+  playCountsByTrackId: {},
+  followedArtists: [],
   discoveryFeed: EMPTY_FEED,
   isLoadingFeed: false,
   isScanningDevice: false,
@@ -96,14 +107,25 @@ export const useLibraryStore = create<LibraryState>((set, get) => ({
       await setKvJson(CLEAN_V2_KEY, true);
     }
 
-    const [storedTracks, playlists, likedTrackIds, recentlyPlayedIds, recentSearches] =
-      await Promise.all([
-        getAllStoredTracks(),
-        getPlaylists(),
-        getLikedTrackIds(),
-        getRecentlyPlayedIds(30),
-        getRecentSearchesDb(15),
-      ]);
+    const [
+      storedTracks,
+      playlists,
+      likedTrackIds,
+      recentlyPlayedIds,
+      recentSearches,
+      playCountsByTrackId,
+      savedHidden,
+      savedFollowed,
+    ] = await Promise.all([
+      getAllStoredTracks(),
+      getPlaylists(),
+      getLikedTrackIds(),
+      getRecentlyPlayedIds(30),
+      getRecentSearchesDb(15),
+      getPlayCountsDb(),
+      getKvJson<string[]>(HIDDEN_TRACKS_KEY),
+      getKvJson<string[]>(FOLLOWED_ARTISTS_KEY),
+    ]);
 
     const tracksById: Record<string, Track> = {};
     for (const t of storedTracks) {
@@ -115,6 +137,9 @@ export const useLibraryStore = create<LibraryState>((set, get) => ({
       playlists,
       likedTrackIds,
       recentlyPlayedIds,
+      playCountsByTrackId,
+      followedArtists: Array.isArray(savedFollowed) ? savedFollowed : [],
+      hiddenTrackIds: Array.isArray(savedHidden) ? savedHidden : [],
       recentSearches,
       isHydrated: true,
     });
@@ -148,6 +173,39 @@ export const useLibraryStore = create<LibraryState>((set, get) => ({
     });
   },
 
+  clearTrackDownloadAssets: (trackIds) => {
+    if (trackIds.length === 0) return;
+    set((state) => {
+      const next = { ...state.tracksById };
+      let changed = false;
+      for (const id of trackIds) {
+        const existing = next[id];
+        if (!existing) continue;
+        changed = true;
+        next[id] = {
+          ...existing,
+          localArtworkUri: undefined,
+          localUri: existing.sourceId === 'local' ? existing.localUri : undefined,
+        };
+      }
+      if (!changed) return state;
+      const clearList = (list: Track[]) =>
+        list.map((t) => (trackIds.includes(t.id) ? next[t.id] ?? t : t));
+      return {
+        tracksById: next,
+        discoveryFeed: {
+          audiusTracks: clearList(state.discoveryFeed.audiusTracks),
+          jamendoTracks: clearList(state.discoveryFeed.jamendoTracks),
+          archiveTracks: clearList(state.discoveryFeed.archiveTracks),
+          hearthisTracks: clearList(state.discoveryFeed.hearthisTracks),
+          radioTracks: clearList(state.discoveryFeed.radioTracks),
+          customTracks: clearList(state.discoveryFeed.customTracks),
+          allTracks: clearList(state.discoveryFeed.allTracks),
+        },
+      };
+    });
+  },
+
   updateTrackColor: async (trackId, dominantColor) => {
     const existing = get().tracksById[trackId];
     if (!existing || existing.dominantColor === dominantColor) return;
@@ -169,6 +227,9 @@ export const useLibraryStore = create<LibraryState>((set, get) => ({
           t.id === trackId ? { ...t, dominantColor } : t
         ),
         radioTracks: state.discoveryFeed.radioTracks.map((t) =>
+          t.id === trackId ? { ...t, dominantColor } : t
+        ),
+        customTracks: state.discoveryFeed.customTracks.map((t) =>
           t.id === trackId ? { ...t, dominantColor } : t
         ),
         allTracks: state.discoveryFeed.allTracks.map((t) =>
@@ -216,12 +277,43 @@ export const useLibraryStore = create<LibraryState>((set, get) => ({
     set({ likedTrackIds: Array.from(existing) });
   },
 
-  hideTrack: (trackId) => {
+  hideTrack: async (trackId) => {
+    const prev = get().hiddenTrackIds;
+    if (prev.includes(trackId)) return;
+    const nextHidden = [...prev, trackId];
+    const withoutHidden = (list: Track[]) => list.filter((t) => t.id !== trackId);
     set((state) => ({
-      hiddenTrackIds: state.hiddenTrackIds.includes(trackId)
-        ? state.hiddenTrackIds
-        : [...state.hiddenTrackIds, trackId],
+      hiddenTrackIds: nextHidden,
+      discoveryFeed: {
+        audiusTracks: withoutHidden(state.discoveryFeed.audiusTracks),
+        jamendoTracks: withoutHidden(state.discoveryFeed.jamendoTracks),
+        archiveTracks: withoutHidden(state.discoveryFeed.archiveTracks),
+        hearthisTracks: withoutHidden(state.discoveryFeed.hearthisTracks),
+        radioTracks: withoutHidden(state.discoveryFeed.radioTracks),
+        customTracks: withoutHidden(state.discoveryFeed.customTracks),
+        allTracks: withoutHidden(state.discoveryFeed.allTracks),
+      },
     }));
+    await setKvJson(HIDDEN_TRACKS_KEY, nextHidden).catch(() => {});
+  },
+
+  unhideTrack: async (trackId) => {
+    const nextHidden = get().hiddenTrackIds.filter((id) => id !== trackId);
+    set({ hiddenTrackIds: nextHidden });
+    await setKvJson(HIDDEN_TRACKS_KEY, nextHidden).catch(() => {});
+  },
+
+  toggleFollowArtist: async (artistName) => {
+    const normalized = artistName.trim();
+    if (!normalized) return false;
+    const prev = get().followedArtists;
+    const exists = prev.some((a) => a.toLowerCase() === normalized.toLowerCase());
+    const next = exists
+      ? prev.filter((a) => a.toLowerCase() !== normalized.toLowerCase())
+      : [...prev, normalized];
+    set({ followedArtists: next });
+    await setKvJson(FOLLOWED_ARTISTS_KEY, next).catch(() => {});
+    return !exists;
   },
 
   recordPlayed: async (track) => {
@@ -232,6 +324,10 @@ export const useLibraryStore = create<LibraryState>((set, get) => ({
       return {
         tracksById: { ...state.tracksById, [track.id]: track },
         recentlyPlayedIds: [track.id, ...filtered].slice(0, 30),
+        playCountsByTrackId: {
+          ...state.playCountsByTrackId,
+          [track.id]: (state.playCountsByTrackId[track.id] ?? 0) + 1,
+        },
       };
     });
   },
@@ -366,7 +462,12 @@ export const useLibraryStore = create<LibraryState>((set, get) => ({
   refreshDiscovery: async () => {
     set({ isLoadingFeed: true });
     try {
-      const feed = await fetchDiscoveryFeed();
+      const settings = useSettingsStore.getState().settings;
+      const feed = await fetchDiscoveryFeed({
+        explicitContent: settings.explicitContent,
+        hiddenTrackIds: get().hiddenTrackIds,
+        dataSaver: settings.dataSaver,
+      });
       if (feed.allTracks.length > 0) {
         get().registerTracks(feed.allTracks);
       }

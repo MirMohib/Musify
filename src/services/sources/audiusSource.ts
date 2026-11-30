@@ -9,16 +9,27 @@ import type { Track } from '@/types/music';
 
 const APP_NAME = 'Musify';
 const FALLBACK_HOST = 'https://discoveryprovider.audius.co';
+const REQUEST_TIMEOUT_MS = 10000;
 
 let cachedHost: string | null = null;
 let cachedHostAt = 0;
+
+async function fetchWithTimeout(url: string, timeoutMs = REQUEST_TIMEOUT_MS): Promise<Response> {
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), timeoutMs);
+  try {
+    return await fetch(url, { signal: controller.signal });
+  } finally {
+    clearTimeout(timer);
+  }
+}
 
 async function getDiscoveryHost(): Promise<string> {
   if (cachedHost && Date.now() - cachedHostAt < 10 * 60 * 1000) {
     return cachedHost;
   }
   try {
-    const res = await fetch('https://api.audius.co');
+    const res = await fetchWithTimeout('https://api.audius.co', 5000);
     if (res.ok) {
       const json = (await res.json()) as { data?: string[] };
       if (json.data?.length) {
@@ -96,7 +107,7 @@ export const audiusSourceProvider: MusicSourceProvider = {
     if (!q) return [];
     const host = await getDiscoveryHost();
     const url = `${host}/v1/tracks/search?query=${encodeURIComponent(q)}&limit=${limit}&app_name=${APP_NAME}`;
-    const res = await fetch(url);
+    const res = await fetchWithTimeout(url);
     if (!res.ok) {
       throw new Error(`Audius search failed (${res.status})`);
     }
@@ -107,7 +118,7 @@ export const audiusSourceProvider: MusicSourceProvider = {
   async getTrending(limit = 12): Promise<Track[]> {
     const host = await getDiscoveryHost();
     const url = `${host}/v1/tracks/trending?limit=${limit}&app_name=${APP_NAME}`;
-    const res = await fetch(url);
+    const res = await fetchWithTimeout(url);
     if (!res.ok) {
       throw new Error(`Audius trending failed (${res.status})`);
     }
@@ -117,7 +128,7 @@ export const audiusSourceProvider: MusicSourceProvider = {
 
   async getTrack(sourceTrackId: string): Promise<Track | null> {
     const host = await getDiscoveryHost();
-    const res = await fetch(
+    const res = await fetchWithTimeout(
       `${host}/v1/tracks/${encodeURIComponent(sourceTrackId)}?app_name=${APP_NAME}`
     );
     if (!res.ok) return null;

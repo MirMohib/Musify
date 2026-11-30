@@ -197,7 +197,7 @@ export default function QueueScreen() {
                   hitSlop={8}
                   accessibilityLabel="Remove from queue"
                 >
-                  <Ionicons name="reorder-three" size={22} color={theme.textSecondary} />
+                  <Ionicons name="close-circle-outline" size={20} color={theme.textSecondary} />
                 </Pressable>
               </View>
             </View>

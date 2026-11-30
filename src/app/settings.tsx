@@ -18,6 +18,7 @@ import { DockedMiniPlayerFooter } from '@/components/DockedMiniPlayerFooter';
 import { ProfileAvatar } from '@/components/ProfileAvatar';
 import { FontFamily, Palette, Spacing } from '@/constants/theme';
 import { useDownloadStore } from '@/store/useDownloadStore';
+import { useLibraryStore } from '@/store/useLibraryStore';
 import { useAppTheme, useSettingsStore } from '@/store/useSettingsStore';
 import type { AudioQuality, ThemeMode } from '@/types/music';
 import { formatBytes } from '@/utils/format';
@@ -61,12 +62,18 @@ export default function SettingsScreen() {
       customApiDownloadable: customAllowDlDraft,
     });
     setCustomModalOpen(false);
+    if (!settings.offlineOnly) {
+      useLibraryStore.getState().refreshDiscovery().catch(() => {});
+    }
   };
 
   const clearCustomServer = async () => {
     setCustomUrlDraft('');
     await updateSettings({ customApiUrl: '' });
     setCustomModalOpen(false);
+    if (!settings.offlineOnly) {
+      useLibraryStore.getState().refreshDiscovery().catch(() => {});
+    }
   };
 
   const cycleQuality = (kind: 'audioQuality' | 'downloadQuality') => {
@@ -260,8 +267,8 @@ export default function SettingsScreen() {
               Custom Audio Server
             </Text>
             <Text style={[styles.modalSub, { color: theme.textSecondary }]}>
-              Enter a self-hosted REST API base URL implementing /search?q= and /stream/{'{id}'}.
-              Leave empty to disable.
+              Enter a self-hosted REST API base URL implementing /search?q=, /trending, and
+              /stream/{'{id}'}. Leave empty to disable.
             </Text>
             <TextInput
               value={customUrlDraft}

@@ -143,10 +143,6 @@ export const archiveSourceProvider: MusicSourceProvider = {
   async getStreamUrl(track: Track): Promise<string | null> {
     if (track.streamUrl) return track.streamUrl;
     const resolved = await resolveArchiveAudioFile(track.sourceTrackId);
-    if (resolved.durationMs > 0 && track.durationMs === 0) {
-      track.durationMs = resolved.durationMs;
-    }
-    track.streamUrl = resolved.streamUrl ?? undefined;
     return resolved.streamUrl;
   },
 

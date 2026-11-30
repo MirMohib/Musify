@@ -17,7 +17,7 @@ import { PlaylistCard } from '@/components/PlaylistCard';
 import { SongTile } from '@/components/SongTile';
 import { TrackArtwork } from '@/components/TrackArtwork';
 import { FontFamily, Palette, Radii, Spacing } from '@/constants/theme';
-import { searchAllSources } from '@/services/sources/sourceRegistry';
+import { filterVisibleTracks, searchAllSources } from '@/services/sources/sourceRegistry';
 import { useLibraryStore } from '@/store/useLibraryStore';
 import { usePlayerStore } from '@/store/usePlayerStore';
 import { useAppTheme, useSettingsStore } from '@/store/useSettingsStore';
@@ -29,40 +29,49 @@ export default function ArtistScreen() {
   const insets = useSafeAreaInsets();
   const theme = useAppTheme();
   const offlineOnly = useSettingsStore((s) => s.settings.offlineOnly);
+  const explicitContent = useSettingsStore((s) => s.settings.explicitContent);
 
   const decodedId = id ? decodeURIComponent(id) : '';
   const decodedName = paramName ? decodeURIComponent(paramName) : '';
 
   const tracksById = useLibraryStore((s) => s.tracksById);
+  const hiddenTrackIds = useLibraryStore((s) => s.hiddenTrackIds);
+  const followedArtists = useLibraryStore((s) => s.followedArtists);
+  const toggleFollowArtist = useLibraryStore((s) => s.toggleFollowArtist);
   const registerTracks = useLibraryStore((s) => s.registerTracks);
   const currentTrack = usePlayerStore((s) => s.currentTrack);
   const isPlaying = usePlayerStore((s) => s.isPlaying);
   const playTrack = usePlayerStore((s) => s.playTrack);
   const togglePlayPause = usePlayerStore((s) => s.togglePlayPause);
 
-  const [following, setFollowing] = useState(false);
   const [resolvedArtist, setResolvedArtist] = useState<string | null>(null);
   const [fetchedTracks, setFetchedTracks] = useState<Track[]>([]);
 
   const cachedMatches = useMemo(() => {
     const all = Object.values(tracksById);
-    return all.filter(
-      (t) =>
-        t.artistId === decodedId ||
-        (decodedName && t.artist.toLowerCase() === decodedName.toLowerCase()) ||
-        t.artist.toLowerCase() === decodedId.toLowerCase()
+    return filterVisibleTracks(
+      all.filter(
+        (t) =>
+          t.artistId === decodedId ||
+          (decodedName && t.artist.toLowerCase() === decodedName.toLowerCase()) ||
+          t.artist.toLowerCase() === decodedId.toLowerCase()
+      ),
+      { explicitContent, hiddenTrackIds }
     );
-  }, [tracksById, decodedId, decodedName]);
+  }, [tracksById, decodedId, decodedName, explicitContent, hiddenTrackIds]);
 
   const artistName =
     decodedName || cachedMatches[0]?.artist || (decodedId.includes(':') ? 'Artist' : decodedId) || 'Artist';
+  const following = followedArtists.some(
+    (a) => a.toLowerCase() === artistName.toLowerCase()
+  );
   const shouldFetch = !offlineOnly && Boolean(artistName) && artistName !== 'Artist';
   const loading = shouldFetch && resolvedArtist !== artistName;
 
   useEffect(() => {
     if (!shouldFetch) return;
     let cancelled = false;
-    searchAllSources(artistName, false)
+    searchAllSources(artistName, false, 'all', { explicitContent, hiddenTrackIds })
       .then((out) => {
         if (!cancelled) {
           const filtered = out.tracks.filter(
@@ -82,7 +91,7 @@ export default function ArtistScreen() {
     return () => {
       cancelled = true;
     };
-  }, [shouldFetch, artistName, registerTracks]);
+  }, [shouldFetch, artistName, explicitContent, hiddenTrackIds, registerTracks]);
 
   const artistTracks = useMemo(() => {
     const map = new Map<string, Track>();
@@ -143,7 +152,7 @@ export default function ArtistScreen() {
 
           <View style={styles.actionsRow}>
             <Pressable
-              onPress={() => setFollowing((f) => !f)}
+              onPress={() => toggleFollowArtist(artistName)}
               style={[styles.followBtn, following && { borderColor: Palette.brandGreen }]}
             >
               <Text style={styles.followText}>{following ? 'Following' : 'Follow'}</Text>

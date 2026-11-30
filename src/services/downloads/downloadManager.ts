@@ -10,6 +10,7 @@ import { Directory, DownloadTask, File, Paths } from 'expo-file-system';
 
 import { getProvider, isTrackDownloadable } from '@/services/sources/sourceRegistry';
 import {
+  clearTrackDownloadMedia,
   deleteDownloadDb,
   upsertDownloadDb,
   upsertTrack,
@@ -186,6 +187,93 @@ export function getDownloadedStorageBytes(records: Record<string, DownloadRecord
   return total;
 }
 
+async function resolveDownloadUrl(track: Track, settings: AppSettings): Promise<string | undefined> {
+  const effectiveQuality = settings.dataSaver ? 'low' : settings.downloadQuality;
+  const provider = getProvider(track.sourceId);
+
+  if (provider && (track.sourceId === 'custom' || track.sourceId === 'jamendo')) {
+    const resolved = await provider.getStreamUrl(track, effectiveQuality);
+    if (resolved) return resolved;
+  }
+
+  if (track.streamUrl) return track.streamUrl;
+  if (provider) {
+    return (await provider.getStreamUrl(track, effectiveQuality)) ?? undefined;
+  }
+  return undefined;
+}
+
+function createDownloadProgressReporter(
+  initialRecord: DownloadRecord,
+  onUpdate: ProgressCallback
+) {
+  let latest = initialRecord;
+  let lastPersistedProgress = initialRecord.progress;
+
+  return {
+    getLatest: () => latest,
+    setLatest: (next: DownloadRecord) => {
+      latest = next;
+    },
+    onProgress: ({ bytesWritten, totalBytes }: { bytesWritten: unknown; totalBytes: unknown }) => {
+      const safeWritten = toSafeNumber(bytesWritten);
+      const safeTotal = toSafeNumber(totalBytes);
+      const progress = safeTotal > 0 ? Math.min(1, safeWritten / safeTotal) : 0;
+      latest = {
+        ...latest,
+        status: 'downloading',
+        bytesWritten: safeWritten,
+        totalBytes: safeTotal,
+        progress,
+        updatedAt: Date.now(),
+      };
+      onUpdate(latest);
+      if (progress - lastPersistedProgress >= 0.1) {
+        lastPersistedProgress = progress;
+        upsertDownloadDb(latest).catch(() => {});
+      }
+    },
+  };
+}
+
+async function finalizeDownloadedFile(
+  file: File,
+  track: Track,
+  baseRecord: DownloadRecord,
+  onUpdate: ProgressCallback
+): Promise<DownloadRecord> {
+  const finalBytes = toSafeNumber(file.size) || baseRecord.bytesWritten;
+  if (finalBytes <= 1024) {
+    try {
+      if (file.exists) file.delete();
+    } catch {
+      // ignore
+    }
+    throw new Error('Downloaded file was empty (stream blocked by upstream server).');
+  }
+
+  const done: DownloadRecord = {
+    ...baseRecord,
+    status: 'completed',
+    progress: 1,
+    bytesWritten: finalBytes,
+    totalBytes: baseRecord.totalBytes || finalBytes,
+    localUri: file.uri,
+    localArtworkUri: baseRecord.localArtworkUri ?? track.localArtworkUri,
+    resumeStateJson: undefined,
+    error: undefined,
+    updatedAt: Date.now(),
+  };
+  await upsertDownloadDb(done);
+  await upsertTrack({
+    ...track,
+    localUri: file.uri,
+    localArtworkUri: done.localArtworkUri,
+  });
+  onUpdate(done);
+  return done;
+}
+
 export async function startTrackDownload(
   track: Track,
   settings: AppSettings,
@@ -203,13 +291,7 @@ export async function startTrackDownload(
     );
   }
 
-  let downloadUrl = track.streamUrl;
-  if (!downloadUrl) {
-    const provider = getProvider(track.sourceId);
-    if (provider) {
-      downloadUrl = (await provider.getStreamUrl(track, settings.downloadQuality)) ?? undefined;
-    }
-  }
+  const downloadUrl = await resolveDownloadUrl(track, settings);
   if (!downloadUrl) {
     throw new Error(`No downloadable audio URL available for "${track.title}".`);
   }
@@ -236,7 +318,7 @@ export async function startTrackDownload(
   }
   const now = Date.now();
 
-  let record: DownloadRecord = {
+  const initialRecord: DownloadRecord = {
     trackId: track.id,
     status: 'downloading',
     progress: 0,
@@ -246,29 +328,12 @@ export async function startTrackDownload(
     createdAt: currentDownloads[track.id]?.createdAt ?? now,
     updatedAt: now,
   };
-  await upsertDownloadDb(record);
-  onUpdate(record);
+  await upsertDownloadDb(initialRecord);
+  onUpdate(initialRecord);
 
-  let lastPersistedProgress = 0;
+  const reporter = createDownloadProgressReporter(initialRecord, onUpdate);
   const task = new DownloadTask(downloadUrl, destFile, {
-    onProgress: ({ bytesWritten, totalBytes }) => {
-      const safeWritten = toSafeNumber(bytesWritten);
-      const safeTotal = toSafeNumber(totalBytes);
-      const progress = safeTotal > 0 ? Math.min(1, safeWritten / safeTotal) : 0;
-      record = {
-        ...record,
-        status: 'downloading',
-        bytesWritten: safeWritten,
-        totalBytes: safeTotal,
-        progress,
-        updatedAt: Date.now(),
-      };
-      onUpdate(record);
-      if (progress - lastPersistedProgress >= 0.1) {
-        lastPersistedProgress = progress;
-        upsertDownloadDb(record).catch(() => { });
-      }
-    },
+    onProgress: reporter.onProgress,
   });
 
   activeTasks.set(track.id, task);
@@ -276,64 +341,45 @@ export async function startTrackDownload(
   try {
     const completedFile = await task.downloadAsync();
     if (completedFile) {
-      const finalBytes = toSafeNumber(completedFile.size) || record.bytesWritten;
-      if (finalBytes <= 1024) {
-        try {
-          if (completedFile.exists) completedFile.delete();
-        } catch {
-          // ignore
-        }
-        throw new Error('Downloaded file was empty (stream blocked by upstream server).');
-      }
-
-      record = {
-        ...record,
-        status: 'completed',
-        progress: 1,
-        bytesWritten: finalBytes,
-        totalBytes: record.totalBytes || finalBytes,
-        localUri: completedFile.uri,
-        localArtworkUri,
-        resumeStateJson: undefined,
-        error: undefined,
-        updatedAt: Date.now(),
-      };
-      await upsertDownloadDb(record);
-      await upsertTrack({ ...trackWithOfflineArt, localUri: completedFile.uri });
-      onUpdate(record);
-      return record;
+      return await finalizeDownloadedFile(
+        completedFile,
+        trackWithOfflineArt,
+        reporter.getLatest(),
+        onUpdate
+      );
     }
 
     const savable = task.savable();
-    record = {
-      ...record,
+    const pausedRecord: DownloadRecord = {
+      ...reporter.getLatest(),
       status: 'paused',
       resumeStateJson: JSON.stringify(savable),
       updatedAt: Date.now(),
     };
-    await upsertDownloadDb(record);
-    onUpdate(record);
-    return record;
+    reporter.setLatest(pausedRecord);
+    await upsertDownloadDb(pausedRecord);
+    onUpdate(pausedRecord);
+    return pausedRecord;
   } catch (err) {
-    if (task.state === 'cancelled') {
-      record = {
-        ...record,
+    if ((task.state as string) === 'cancelled') {
+      const cancelledRecord: DownloadRecord = {
+        ...reporter.getLatest(),
         status: 'cancelled',
         updatedAt: Date.now(),
       };
       await deleteDownloadDb(track.id);
-      onUpdate(record);
-      return record;
+      onUpdate(cancelledRecord);
+      return cancelledRecord;
     }
 
-    record = {
-      ...record,
+    const erroredRecord: DownloadRecord = {
+      ...reporter.getLatest(),
       status: 'error',
       error: err instanceof Error ? err.message : 'Download failed',
       updatedAt: Date.now(),
     };
-    await upsertDownloadDb(record);
-    onUpdate(record);
+    await upsertDownloadDb(erroredRecord);
+    onUpdate(erroredRecord);
     throw err;
   } finally {
     if (task.state !== 'paused') {
@@ -379,26 +425,21 @@ export async function resumeTrackDownload(
   currentDownloads: Record<string, DownloadRecord>,
   onUpdate: ProgressCallback
 ): Promise<void> {
+  const activeRec: DownloadRecord = {
+    ...currentRecord,
+    status: 'downloading',
+    error: undefined,
+    updatedAt: Date.now(),
+  };
+  const reporter = createDownloadProgressReporter(activeRec, onUpdate);
+
   let task = activeTasks.get(track.id);
 
   if (!task && currentRecord.resumeStateJson) {
     try {
       const savable = JSON.parse(currentRecord.resumeStateJson);
       task = DownloadTask.fromSavable(savable, {
-        onProgress: ({ bytesWritten, totalBytes }) => {
-          const safeWritten = toSafeNumber(bytesWritten);
-          const safeTotal = toSafeNumber(totalBytes);
-          const progress = safeTotal > 0 ? Math.min(1, safeWritten / safeTotal) : 0;
-          const next: DownloadRecord = {
-            ...currentRecord,
-            status: 'downloading',
-            bytesWritten: safeWritten,
-            totalBytes: safeTotal,
-            progress,
-            updatedAt: Date.now(),
-          };
-          onUpdate(next);
-        },
+        onProgress: reporter.onProgress,
       });
       activeTasks.set(track.id, task);
     } catch {
@@ -411,49 +452,52 @@ export async function resumeTrackDownload(
     return;
   }
 
-  const activeRec: DownloadRecord = {
-    ...currentRecord,
-    status: 'downloading',
-    updatedAt: Date.now(),
-  };
   await upsertDownloadDb(activeRec);
   onUpdate(activeRec);
 
   try {
     const file = await task.resumeAsync();
     if (file) {
-      const finalBytes = toSafeNumber(file.size) || activeRec.bytesWritten;
-      const done: DownloadRecord = {
-        ...activeRec,
-        status: 'completed',
-        progress: 1,
-        bytesWritten: finalBytes,
-        totalBytes: activeRec.totalBytes || finalBytes,
-        localUri: file.uri,
-        resumeStateJson: undefined,
-        error: undefined,
+      await finalizeDownloadedFile(file, track, reporter.getLatest(), onUpdate);
+    } else if (task.state === 'paused') {
+      const savable = task.savable();
+      const pausedAgain: DownloadRecord = {
+        ...reporter.getLatest(),
+        status: 'paused',
+        resumeStateJson: JSON.stringify(savable),
         updatedAt: Date.now(),
       };
-      await upsertDownloadDb(done);
-      await upsertTrack({
-        ...track,
-        localUri: file.uri,
-        localArtworkUri: activeRec.localArtworkUri ?? track.localArtworkUri,
-      });
-      onUpdate(done);
+      await upsertDownloadDb(pausedAgain);
+      onUpdate(pausedAgain);
     }
   } catch (err) {
+    if ((task.state as string) === 'cancelled') {
+      const cancelledRecord: DownloadRecord = {
+        ...reporter.getLatest(),
+        status: 'cancelled',
+        updatedAt: Date.now(),
+      };
+      await deleteDownloadDb(track.id);
+      onUpdate(cancelledRecord);
+      return;
+    }
     const errored: DownloadRecord = {
-      ...activeRec,
+      ...reporter.getLatest(),
       status: 'error',
       error: err instanceof Error ? err.message : 'Resume failed',
       updatedAt: Date.now(),
     };
     await upsertDownloadDb(errored);
     onUpdate(errored);
+    throw err;
   } finally {
     if (task.state !== 'paused') {
       activeTasks.delete(track.id);
+      try {
+        task.release();
+      } catch {
+        // ignore
+      }
     }
   }
 }
@@ -483,5 +527,8 @@ export async function removeTrackDownload(
       // ignore
     }
   }
-  await deleteDownloadDb(trackId);
+  await Promise.all([
+    deleteDownloadDb(trackId),
+    clearTrackDownloadMedia(trackId),
+  ]);
 }

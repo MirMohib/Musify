@@ -4,6 +4,7 @@ import WebView, { type WebViewMessageEvent } from 'react-native-webview';
 
 import { useLibraryStore } from '@/store/useLibraryStore';
 import { usePlayerStore } from '@/store/usePlayerStore';
+import { useSettingsStore } from '@/store/useSettingsStore';
 import { normalizeHex, selectDominantColorFromRgbSamples } from '@/utils/colorUtils';
 import type { Track } from '@/types/music';
 
@@ -81,13 +82,17 @@ export const ArtworkColorSampler = React.memo(function ArtworkColorSampler({
 
   const updateLibraryColor = useLibraryStore((s) => s.updateTrackColor);
   const updatePlayerColor = usePlayerStore((s) => s.updateTrackColor);
+  const dataSaver = useSettingsStore((s) => s.settings.dataSaver);
 
   const uri = track?.localArtworkUri || track?.artworkUrl;
   const trackId = track?.id;
   const existingColor = track?.dominantColor;
+  const skipRemoteInDataSaver = Boolean(
+    dataSaver && uri && !track?.localArtworkUri && /^https?:\/\//i.test(uri)
+  );
 
   useEffect(() => {
-    if (!trackId || !uri || existingColor) return;
+    if (!trackId || !uri || existingColor || skipRemoteInDataSaver) return;
 
     const cached = extractedColorCache.get(uri);
     if (cached) {
@@ -150,9 +155,9 @@ export const ArtworkColorSampler = React.memo(function ArtworkColorSampler({
     return () => {
       cancelled = true;
     };
-  }, [trackId, uri, existingColor, webViewReady, updateLibraryColor, updatePlayerColor]);
+  }, [trackId, uri, existingColor, skipRemoteInDataSaver, webViewReady, updateLibraryColor, updatePlayerColor]);
 
-  if (Platform.OS === 'web' || !uri || existingColor) {
+  if (Platform.OS === 'web' || !uri || existingColor || skipRemoteInDataSaver) {
     return null;
   }
 

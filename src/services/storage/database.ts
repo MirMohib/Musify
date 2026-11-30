@@ -18,6 +18,17 @@ const DB_NAME = 'musify.db';
 
 let dbPromise: Promise<SQLite.SQLiteDatabase> | null = null;
 
+async function runInTransaction(
+  db: SQLite.SQLiteDatabase,
+  work: () => Promise<void>
+): Promise<void> {
+  if (typeof db.withTransactionAsync === 'function') {
+    await db.withTransactionAsync(work);
+    return;
+  }
+  await work();
+}
+
 export async function getDatabase(): Promise<SQLite.SQLiteDatabase> {
   if (!dbPromise) {
     dbPromise = initDatabase();
@@ -85,7 +96,8 @@ async function initDatabase(): Promise<SQLite.SQLiteDatabase> {
 
     CREATE TABLE IF NOT EXISTS recently_played (
       track_id TEXT PRIMARY KEY NOT NULL,
-      played_at INTEGER NOT NULL
+      played_at INTEGER NOT NULL,
+      play_count INTEGER NOT NULL DEFAULT 1
     );
 
     CREATE TABLE IF NOT EXISTS downloads (
@@ -126,6 +138,13 @@ async function initDatabase(): Promise<SQLite.SQLiteDatabase> {
   }
   try {
     await db.execAsync('ALTER TABLE downloads ADD COLUMN local_artwork_uri TEXT;');
+  } catch {
+    // Column already exists
+  }
+  try {
+    await db.execAsync(
+      'ALTER TABLE recently_played ADD COLUMN play_count INTEGER NOT NULL DEFAULT 1;'
+    );
   } catch {
     // Column already exists
   }
@@ -183,8 +202,7 @@ function rowToTrack(row: TrackRow): Track {
   };
 }
 
-export async function upsertTrack(track: Track): Promise<void> {
-  const db = await getDatabase();
+async function upsertTrackWithDb(db: SQLite.SQLiteDatabase, track: Track): Promise<void> {
   await db.runAsync(
     `INSERT INTO tracks (
       id, source_id, source_track_id, title, artist, artist_id, album, album_id,
@@ -232,10 +250,30 @@ export async function upsertTrack(track: Track): Promise<void> {
   );
 }
 
+export async function upsertTrack(track: Track): Promise<void> {
+  const db = await getDatabase();
+  await upsertTrackWithDb(db, track);
+}
+
 export async function upsertTracks(tracks: Track[]): Promise<void> {
-  for (const track of tracks) {
-    await upsertTrack(track);
-  }
+  if (tracks.length === 0) return;
+  const db = await getDatabase();
+  await runInTransaction(db, async () => {
+    for (const track of tracks) {
+      await upsertTrackWithDb(db, track);
+    }
+  });
+}
+
+export async function clearTrackDownloadMedia(trackId: string): Promise<void> {
+  const db = await getDatabase();
+  await db.runAsync(
+    `UPDATE tracks
+     SET local_artwork_uri = NULL,
+         local_uri = CASE WHEN source_id = 'local' THEN local_uri ELSE NULL END
+     WHERE id = ?`,
+    [trackId]
+  );
 }
 
 export async function getAllStoredTracks(): Promise<Track[]> {
@@ -277,76 +315,86 @@ export async function purgeLegacySeededData(): Promise<void> {
 
 export async function getPlaylists(): Promise<Playlist[]> {
   const db = await getDatabase();
-  const rows = await db.getAllAsync<{
-    id: string;
-    name: string;
-    description: string | null;
-    owner: string;
-    artwork_url: string | null;
-    artwork_asset: number | null;
-    likes_count: number | null;
-    is_system: number;
-    created_at: number;
-    updated_at: number;
-  }>('SELECT * FROM playlists ORDER BY created_at DESC');
+  const [rows, allTrackRows] = await Promise.all([
+    db.getAllAsync<{
+      id: string;
+      name: string;
+      description: string | null;
+      owner: string;
+      artwork_url: string | null;
+      artwork_asset: number | null;
+      likes_count: number | null;
+      is_system: number;
+      created_at: number;
+      updated_at: number;
+    }>('SELECT * FROM playlists ORDER BY created_at DESC'),
+    db.getAllAsync<{ playlist_id: string; track_id: string }>(
+      'SELECT playlist_id, track_id FROM playlist_tracks ORDER BY playlist_id ASC, position ASC'
+    ),
+  ]);
 
-  const playlists: Playlist[] = [];
-  for (const row of rows) {
-    const trackRows = await db.getAllAsync<{ track_id: string }>(
-      'SELECT track_id FROM playlist_tracks WHERE playlist_id = ? ORDER BY position ASC',
-      [row.id]
-    );
-    playlists.push({
-      id: row.id,
-      name: row.name,
-      description: row.description ?? undefined,
-      owner: row.owner,
-      artworkUrl: row.artwork_url ?? undefined,
-      artworkAsset: row.artwork_asset ?? undefined,
-      likesCount: row.likes_count ?? undefined,
-      isSystem: row.is_system === 1,
-      trackIds: trackRows.map((t) => t.track_id),
-      createdAt: row.created_at,
-      updatedAt: row.updated_at,
-    });
+  const tracksByPlaylist = new Map<string, string[]>();
+  for (const tr of allTrackRows) {
+    const bucket = tracksByPlaylist.get(tr.playlist_id);
+    if (bucket) {
+      bucket.push(tr.track_id);
+    } else {
+      tracksByPlaylist.set(tr.playlist_id, [tr.track_id]);
+    }
   }
-  return playlists;
+
+  return rows.map((row) => ({
+    id: row.id,
+    name: row.name,
+    description: row.description ?? undefined,
+    owner: row.owner,
+    artworkUrl: row.artwork_url ?? undefined,
+    artworkAsset: row.artwork_asset ?? undefined,
+    likesCount: row.likes_count ?? undefined,
+    isSystem: row.is_system === 1,
+    trackIds: tracksByPlaylist.get(row.id) ?? [],
+    createdAt: row.created_at,
+    updatedAt: row.updated_at,
+  }));
 }
 
 export async function savePlaylist(playlist: Playlist): Promise<void> {
   const db = await getDatabase();
-  await db.runAsync(
-    `INSERT INTO playlists (
-      id, name, description, owner, artwork_url, artwork_asset, likes_count, is_system, created_at, updated_at
-    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
-    ON CONFLICT(id) DO UPDATE SET
-      name = excluded.name,
-      description = excluded.description,
-      artwork_url = excluded.artwork_url,
-      artwork_asset = excluded.artwork_asset,
-      likes_count = excluded.likes_count,
-      updated_at = excluded.updated_at`,
-    [
-      playlist.id,
-      playlist.name,
-      playlist.description ?? null,
-      playlist.owner,
-      playlist.artworkUrl ?? null,
-      playlist.artworkAsset ?? null,
-      playlist.likesCount ?? 0,
-      playlist.isSystem ? 1 : 0,
-      playlist.createdAt,
-      playlist.updatedAt,
-    ]
-  );
-
-  await db.runAsync('DELETE FROM playlist_tracks WHERE playlist_id = ?', [playlist.id]);
-  for (let i = 0; i < playlist.trackIds.length; i++) {
+  await runInTransaction(db, async () => {
     await db.runAsync(
-      'INSERT OR IGNORE INTO playlist_tracks (playlist_id, track_id, position, added_at) VALUES (?, ?, ?, ?)',
-      [playlist.id, playlist.trackIds[i], i, Date.now()]
+      `INSERT INTO playlists (
+        id, name, description, owner, artwork_url, artwork_asset, likes_count, is_system, created_at, updated_at
+      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+      ON CONFLICT(id) DO UPDATE SET
+        name = excluded.name,
+        description = excluded.description,
+        artwork_url = excluded.artwork_url,
+        artwork_asset = excluded.artwork_asset,
+        likes_count = excluded.likes_count,
+        updated_at = excluded.updated_at`,
+      [
+        playlist.id,
+        playlist.name,
+        playlist.description ?? null,
+        playlist.owner,
+        playlist.artworkUrl ?? null,
+        playlist.artworkAsset ?? null,
+        playlist.likesCount ?? 0,
+        playlist.isSystem ? 1 : 0,
+        playlist.createdAt,
+        playlist.updatedAt,
+      ]
     );
-  }
+
+    await db.runAsync('DELETE FROM playlist_tracks WHERE playlist_id = ?', [playlist.id]);
+    const now = Date.now();
+    for (let i = 0; i < playlist.trackIds.length; i++) {
+      await db.runAsync(
+        'INSERT OR IGNORE INTO playlist_tracks (playlist_id, track_id, position, added_at) VALUES (?, ?, ?, ?)',
+        [playlist.id, playlist.trackIds[i], i, now]
+      );
+    }
+  });
 }
 
 export async function removePlaylist(playlistId: string): Promise<void> {
@@ -386,9 +434,24 @@ export async function getRecentlyPlayedIds(limit = 30): Promise<string[]> {
 export async function recordRecentlyPlayedDb(trackId: string): Promise<void> {
   const db = await getDatabase();
   await db.runAsync(
-    'INSERT OR REPLACE INTO recently_played (track_id, played_at) VALUES (?, ?)',
+    `INSERT INTO recently_played (track_id, played_at, play_count) VALUES (?, ?, 1)
+     ON CONFLICT(track_id) DO UPDATE SET
+       played_at = excluded.played_at,
+       play_count = recently_played.play_count + 1`,
     [trackId, Date.now()]
   );
+}
+
+export async function getPlayCountsDb(): Promise<Record<string, number>> {
+  const db = await getDatabase();
+  const rows = await db.getAllAsync<{ track_id: string; play_count: number | null }>(
+    'SELECT track_id, play_count FROM recently_played'
+  );
+  const counts: Record<string, number> = {};
+  for (const r of rows) {
+    counts[r.track_id] = Math.max(1, r.play_count ?? 1);
+  }
+  return counts;
 }
 
 export async function getDownloadsDb(): Promise<DownloadRecord[]> {

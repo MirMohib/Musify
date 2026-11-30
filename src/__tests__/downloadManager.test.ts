@@ -11,6 +11,9 @@ import {
 } from '@/services/downloads/downloadManager';
 import * as db from '@/services/storage/database';
 import { DEFAULT_SETTINGS } from '@/services/storage/database';
+import { useDownloadStore } from '@/store/useDownloadStore';
+import { useLibraryStore } from '@/store/useLibraryStore';
+import { usePlayerStore } from '@/store/usePlayerStore';
 import type { DownloadRecord, Track } from '@/types/music';
 
 jest.mock('@/services/storage/database', () => {
@@ -20,6 +23,7 @@ jest.mock('@/services/storage/database', () => {
     upsertTrack: jest.fn(() => Promise.resolve()),
     upsertDownloadDb: jest.fn(() => Promise.resolve()),
     deleteDownloadDb: jest.fn(() => Promise.resolve()),
+    clearTrackDownloadMedia: jest.fn(() => Promise.resolve()),
   };
 });
 
@@ -279,6 +283,47 @@ describe('downloadManager', () => {
 
       await removeTrackDownload(trackWithArtwork.id, record);
       expect(db.deleteDownloadDb).toHaveBeenCalledWith(trackWithArtwork.id);
+      expect(db.clearTrackDownloadMedia).toHaveBeenCalledWith(trackWithArtwork.id);
+    });
+
+    it('clears stale localUri and localArtworkUri from stores when deleteDownload runs', async () => {
+      const trackWithOffline: Track = {
+        ...DOWNLOADABLE_TRACK,
+        localUri: 'file:///mock-documents/musify_downloads/test.mp3',
+        localArtworkUri: 'file:///mock-documents/musify_artwork/test.jpg',
+      };
+      useLibraryStore.setState({
+        tracksById: { [trackWithOffline.id]: trackWithOffline },
+      });
+      usePlayerStore.setState({
+        currentTrack: trackWithOffline,
+        queue: [trackWithOffline],
+      });
+      useDownloadStore.setState({
+        downloads: {
+          [trackWithOffline.id]: {
+            trackId: trackWithOffline.id,
+            status: 'completed',
+            progress: 1,
+            bytesWritten: 4096,
+            totalBytes: 4096,
+            localUri: trackWithOffline.localUri,
+            localArtworkUri: trackWithOffline.localArtworkUri,
+            createdAt: 1,
+            updatedAt: 1,
+          },
+        },
+      });
+
+      await useDownloadStore.getState().deleteDownload(trackWithOffline.id);
+
+      expect(db.clearTrackDownloadMedia).toHaveBeenCalledWith(trackWithOffline.id);
+      expect(useLibraryStore.getState().tracksById[trackWithOffline.id]?.localUri).toBeUndefined();
+      expect(
+        useLibraryStore.getState().tracksById[trackWithOffline.id]?.localArtworkUri
+      ).toBeUndefined();
+      expect(usePlayerStore.getState().currentTrack?.localUri).toBeUndefined();
+      expect(usePlayerStore.getState().currentTrack?.localArtworkUri).toBeUndefined();
     });
 
     it('includes cached local artwork bytes in getDownloadedStorageBytes', () => {

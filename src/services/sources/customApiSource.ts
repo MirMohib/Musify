@@ -1,6 +1,18 @@
 import type { MusicSourceProvider } from '@/services/sources/types';
 import { useSettingsStore } from '@/store/useSettingsStore';
-import type { Track } from '@/types/music';
+import type { AudioQuality, Track } from '@/types/music';
+
+const CUSTOM_API_TIMEOUT_MS = 10000;
+
+async function fetchWithTimeout(url: string, timeoutMs = CUSTOM_API_TIMEOUT_MS): Promise<Response> {
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), timeoutMs);
+  try {
+    return await fetch(url, { signal: controller.signal });
+  } finally {
+    clearTimeout(timer);
+  }
+}
 
 export interface CustomTrackDto {
   id: string | number;
@@ -94,7 +106,7 @@ export const customApiSourceProvider: MusicSourceProvider = {
     if (!baseUrl || !q) return [];
 
     const url = `${baseUrl}/search?q=${encodeURIComponent(q)}&limit=${limit}`;
-    const res = await fetch(url);
+    const res = await fetchWithTimeout(url);
     if (!res.ok) {
       throw new Error(`Custom server search failed (${res.status})`);
     }
@@ -104,12 +116,29 @@ export const customApiSourceProvider: MusicSourceProvider = {
       .map((item) => mapCustomTrack(item, baseUrl, settings.customApiDownloadable));
   },
 
+  async getTrending(limit = 12): Promise<Track[]> {
+    const settings = useSettingsStore.getState().settings;
+    const baseUrl = normalizeBaseUrl(settings.customApiUrl);
+    if (!baseUrl) return [];
+
+    try {
+      const res = await fetchWithTimeout(`${baseUrl}/trending?limit=${limit}`);
+      if (!res.ok) return [];
+      const json: unknown = await res.json();
+      return extractItems(json)
+        .slice(0, limit)
+        .map((item) => mapCustomTrack(item, baseUrl, settings.customApiDownloadable));
+    } catch {
+      return [];
+    }
+  },
+
   async getTrack(sourceTrackId: string): Promise<Track | null> {
     const settings = useSettingsStore.getState().settings;
     const baseUrl = normalizeBaseUrl(settings.customApiUrl);
     if (!baseUrl) return null;
 
-    const res = await fetch(`${baseUrl}/tracks/${encodeURIComponent(sourceTrackId)}`);
+    const res = await fetchWithTimeout(`${baseUrl}/tracks/${encodeURIComponent(sourceTrackId)}`);
     if (!res.ok) return null;
     const item = (await res.json()) as CustomTrackDto;
     return item?.id !== undefined
@@ -117,11 +146,23 @@ export const customApiSourceProvider: MusicSourceProvider = {
       : null;
   },
 
-  async getStreamUrl(track: Track): Promise<string | null> {
-    if (track.streamUrl) return track.streamUrl;
+  async getStreamUrl(track: Track, quality?: AudioQuality): Promise<string | null> {
     const baseUrl = normalizeBaseUrl(useSettingsStore.getState().settings.customApiUrl);
-    if (!baseUrl) return null;
-    return `${baseUrl}/stream/${encodeURIComponent(track.sourceTrackId)}`;
+    const rawUrl =
+      track.streamUrl ||
+      (baseUrl ? `${baseUrl}/stream/${encodeURIComponent(track.sourceTrackId)}` : null);
+    if (!rawUrl) return null;
+    if (!quality || (quality !== 'low' && quality !== 'normal')) return rawUrl;
+
+    try {
+      const parsed = new URL(rawUrl);
+      if (parsed.pathname.includes('/stream/js_') || parsed.pathname.includes('/stream/')) {
+        parsed.searchParams.set('quality', quality);
+      }
+      return parsed.toString();
+    } catch {
+      return rawUrl;
+    }
   },
 
   isDownloadable(track: Track): boolean {

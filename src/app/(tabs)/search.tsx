@@ -100,10 +100,12 @@ export default function SearchScreen() {
   const insets = useSafeAreaInsets();
   const theme = useAppTheme();
   const offlineOnly = useSettingsStore((s) => s.settings.offlineOnly);
+  const explicitContent = useSettingsStore((s) => s.settings.explicitContent);
   const openProfileDrawer = useSettingsStore((s) => s.openProfileDrawer);
 
   const discoveryFeed = useLibraryStore((s) => s.discoveryFeed);
   const tracksById = useLibraryStore((s) => s.tracksById);
+  const hiddenTrackIds = useLibraryStore((s) => s.hiddenTrackIds);
   const recentSearches = useLibraryStore((s) => s.recentSearches);
   const addRecentSearch = useLibraryStore((s) => s.addRecentSearch);
   const clearRecentSearches = useLibraryStore((s) => s.clearRecentSearches);
@@ -137,7 +139,10 @@ export default function SearchScreen() {
     const timer = setTimeout(async () => {
       setLoading(true);
       try {
-        const out = await searchAllSources(trimmed, offlineOnly, sourceFilter);
+        const out = await searchAllSources(trimmed, offlineOnly, sourceFilter, {
+          explicitContent,
+          hiddenTrackIds,
+        });
         if (!cancelled) {
           registerTracks(out.tracks);
           setResults(out.tracks);
@@ -154,7 +159,7 @@ export default function SearchScreen() {
       cancelled = true;
       clearTimeout(timer);
     };
-  }, [query, sourceFilter, isSearching, offlineOnly, registerTracks]);
+  }, [query, sourceFilter, isSearching, offlineOnly, explicitContent, hiddenTrackIds, registerTracks]);
 
   const handleQueryChange = (text: string) => {
     setQuery(text);

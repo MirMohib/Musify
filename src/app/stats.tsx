@@ -27,6 +27,7 @@ export default function ListeningStatsScreen() {
   const playlists = useLibraryStore((s) => s.playlists);
   const likedTrackIds = useLibraryStore((s) => s.likedTrackIds);
   const recentlyPlayedIds = useLibraryStore((s) => s.recentlyPlayedIds);
+  const playCountsByTrackId = useLibraryStore((s) => s.playCountsByTrackId);
 
   const downloads = useDownloadStore((s) => s.downloads);
   const totalBytesUsed = useDownloadStore((s) => s.totalBytesUsed);
@@ -45,7 +46,16 @@ export default function ListeningStatsScreen() {
     const totalRecentMs = recentTracks.reduce((acc, t) => acc + (t.durationMs || 0), 0);
 
     const artistCounts = new Map<string, number>();
+    const countedTrackIds = new Set<string>();
+    for (const [trackId, plays] of Object.entries(playCountsByTrackId)) {
+      const track = tracksById[trackId];
+      const artist = track?.artist?.trim();
+      if (!artist) continue;
+      countedTrackIds.add(trackId);
+      artistCounts.set(artist, (artistCounts.get(artist) ?? 0) + Math.max(1, plays));
+    }
     for (const track of recentTracks) {
+      if (countedTrackIds.has(track.id)) continue;
       const artist = track.artist?.trim();
       if (!artist) continue;
       artistCounts.set(artist, (artistCounts.get(artist) ?? 0) + 1);
@@ -75,7 +85,14 @@ export default function ListeningStatsScreen() {
       maxSourceCount,
       isRecentBreakdown: recentTracks.length > 0,
     };
-  }, [tracksById, recentlyPlayedIds, downloads, likedTrackIds.length, playlists.length]);
+  }, [
+    tracksById,
+    recentlyPlayedIds,
+    playCountsByTrackId,
+    downloads,
+    likedTrackIds.length,
+    playlists.length,
+  ]);
 
   const cards = [
     {
@@ -175,7 +192,7 @@ export default function ListeningStatsScreen() {
                     {artist}
                   </Text>
                   <Text style={[styles.rowSub, { color: theme.textSecondary }]}>
-                    {count} {count === 1 ? 'track' : 'tracks'} in recent history
+                    {count} {count === 1 ? 'play' : 'plays'}
                   </Text>
                 </View>
                 <Ionicons name="chevron-forward" size={18} color={theme.textSecondary} />

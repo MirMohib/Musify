@@ -113,10 +113,12 @@ export const jamendoSourceProvider: MusicSourceProvider = {
   },
 
   async getStreamUrl(track: Track, quality?: AudioQuality): Promise<string | null> {
-    if (quality === 'lossless' && track.isDownloadable) {
-      return track.streamUrl ?? null;
+    const raw = track.streamUrl ?? null;
+    if (!raw) return null;
+    if (quality === 'low') {
+      return raw.replace(/audioformat=mp32/i, 'audioformat=mp31');
     }
-    return track.streamUrl ?? null;
+    return raw;
   },
 
   isDownloadable(track: Track): boolean {

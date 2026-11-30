@@ -52,6 +52,7 @@ export const SongTile = React.memo(function SongTile({
   const effectiveDownload = downloadRecord ?? storeDownloadRecord;
   const isDownloaded = effectiveDownload?.status === 'completed';
   const isDownloading = effectiveDownload?.status === 'downloading';
+  const isQueued = effectiveDownload?.status === 'queued';
   const isPaused = effectiveDownload?.status === 'paused';
   const canDownload = isTrackDownloadable(track);
 
@@ -66,7 +67,7 @@ export const SongTile = React.memo(function SongTile({
         await pauseDownload(track.id);
       } else if (isPaused) {
         await resumeDownload(track);
-      } else if (!isDownloaded) {
+      } else if (!isDownloaded && !isQueued) {
         await downloadTrack(track);
       }
     } catch (err) {
@@ -166,9 +167,11 @@ export const SongTile = React.memo(function SongTile({
             accessibilityLabel={
               isDownloaded
                 ? 'Downloaded for offline playback'
-                : isDownloading
-                  ? 'Downloading, tap to pause'
-                  : 'Download track'
+                : isQueued
+                  ? 'Queued for download'
+                  : isDownloading
+                    ? 'Downloading, tap to pause'
+                    : 'Download track'
             }
           >
             {isDownloading ? (
@@ -178,6 +181,8 @@ export const SongTile = React.memo(function SongTile({
                   {Math.round((effectiveDownload?.progress ?? 0) * 100)}%
                 </Text>
               </View>
+            ) : isQueued ? (
+              <Ionicons name="hourglass-outline" size={20} color={theme.textSecondary} />
             ) : isDownloaded ? (
               <Ionicons name="checkmark-circle" size={21} color={Palette.brandGreen} />
             ) : isPaused ? (

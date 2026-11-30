@@ -14,7 +14,10 @@
         "UIBackgroundModes": [
           "audio"
         ],
-        "NSCameraUsageDescription": "Musify uses your camera to scan Musify codes."
+        "NSCameraUsageDescription": "Musify uses your camera to scan Musify codes.",
+        "NSAppTransportSecurity": {
+          "NSAllowsArbitraryLoads": true
+        }
       }
     },
     "android": {
@@ -62,7 +65,8 @@
             "audio"
           ]
         }
-      ]
+      ],
+      "./plugins/withCleartextTraffic"
     ],
     "experiments": {
       "typedRoutes": true,

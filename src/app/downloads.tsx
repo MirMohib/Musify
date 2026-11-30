@@ -120,6 +120,7 @@ export default function DownloadsScreen() {
               const track = tracksById[rec.trackId];
               if (!track) return null;
               const isPaused = rec.status === 'paused';
+              const isQueued = rec.status === 'queued';
               const isError = rec.status === 'error';
               return (
                 <View
@@ -138,9 +139,11 @@ export default function DownloadsScreen() {
                     <Text style={[styles.dlSub, { color: theme.textSecondary }]} numberOfLines={1}>
                       {isError
                         ? rec.error || 'Error'
-                        : isPaused
-                          ? `Paused · ${Math.round(rec.progress * 100)}%`
-                          : `Downloading · ${Math.round(rec.progress * 100)}%`}
+                        : isQueued
+                          ? 'Queued'
+                          : isPaused
+                            ? `Paused · ${Math.round(rec.progress * 100)}%`
+                            : `Downloading · ${Math.round(rec.progress * 100)}%`}
                     </Text>
                     <View style={styles.dlProgressBg}>
                       <View
@@ -161,7 +164,17 @@ export default function DownloadsScreen() {
                         <Ionicons name="pause-circle" size={26} color={theme.text} />
                       </Pressable>
                     ) : (
-                      <Pressable onPress={() => resumeDownload(track)} hitSlop={8}>
+                      <Pressable
+                        onPress={() =>
+                          resumeDownload(track).catch((err) =>
+                            Alert.alert(
+                              'Download Error',
+                              err instanceof Error ? err.message : 'Unable to resume download.'
+                            )
+                          )
+                        }
+                        hitSlop={8}
+                      >
                         <Ionicons name="play-circle" size={26} color={Palette.brandGreen} />
                       </Pressable>
                     )}

@@ -1,11 +1,13 @@
 import * as MediaLibrary from 'expo-media-library';
 
-import { mapArchiveDoc } from '@/services/sources/archiveSource';
+import { archiveSourceProvider, mapArchiveDoc } from '@/services/sources/archiveSource';
 import { mapAudiusTrack } from '@/services/sources/audiusSource';
 import { customApiSourceProvider, mapCustomTrack } from '@/services/sources/customApiSource';
 import { hearthisSourceProvider, mapHearThisTrack } from '@/services/sources/hearthisSource';
+import { jamendoSourceProvider } from '@/services/sources/jamendoSource';
 import { parseFilenameMetadata, scanDeviceAudio } from '@/services/sources/localSource';
 import { mapRadioStation, radioSourceProvider } from '@/services/sources/radioSource';
+import { filterVisibleTracks } from '@/services/sources/sourceRegistry';
 import { DEFAULT_SETTINGS } from '@/services/storage/database';
 import { useSettingsStore } from '@/store/useSettingsStore';
 
@@ -266,7 +268,10 @@ describe('music source mappers & local scanner', () => {
 
       expect(customApiSourceProvider.isConfigured()).toBe(true);
       const tracks = await customApiSourceProvider.search('demo');
-      expect(global.fetch).toHaveBeenCalledWith('https://media.local/api/search?q=demo&limit=15');
+      expect(global.fetch).toHaveBeenCalledWith(
+        'https://media.local/api/search?q=demo&limit=15',
+        expect.objectContaining({ signal: expect.any(Object) })
+      );
       expect(tracks).toHaveLength(2);
       expect(tracks[0].streamUrl).toBe('https://media.local/api/stream/42');
       expect(tracks[0].durationMs).toBe(95000);
@@ -279,6 +284,82 @@ describe('music source mappers & local scanner', () => {
       await expect(customApiSourceProvider.getStreamUrl(tracks[0])).resolves.toBe(
         'https://media.local/api/stream/42'
       );
+      await expect(customApiSourceProvider.getStreamUrl(tracks[0], 'low')).resolves.toBe(
+        'https://media.local/api/stream/42?quality=low'
+      );
+    });
+
+    it('fetches /trending when configured and degrades gracefully on 404', async () => {
+      useSettingsStore.setState({
+        settings: {
+          ...DEFAULT_SETTINGS,
+          customApiUrl: 'https://media.local/api',
+        },
+      });
+
+      global.fetch = jest.fn(async () => ({
+        ok: true,
+        json: async () => ({
+          results: [{ id: 'js_10', title: 'Trending Song', artist: 'Singer', duration: 200 }],
+        }),
+      })) as unknown as typeof fetch;
+
+      const trending = await customApiSourceProvider.getTrending!(10);
+      expect(trending).toHaveLength(1);
+      expect(trending[0].id).toBe('custom:js_10');
+
+      global.fetch = jest.fn(async () => ({ ok: false, status: 404 })) as unknown as typeof fetch;
+      await expect(customApiSourceProvider.getTrending!(10)).resolves.toEqual([]);
+    });
+  });
+
+  describe('Quality, purity & track visibility filters', () => {
+    const originalFetch = global.fetch;
+
+    afterEach(() => {
+      global.fetch = originalFetch;
+    });
+
+    it('adjusts Jamendo audioformat for low quality and keeps Archive getStreamUrl pure', async () => {
+      await expect(
+        jamendoSourceProvider.getStreamUrl(
+          {
+            id: 'jamendo:1',
+            sourceId: 'jamendo',
+            sourceTrackId: '1',
+            title: 'CC',
+            artist: 'Art',
+            durationMs: 1000,
+            streamUrl: 'https://mp3d.jamendo.com/?trackid=1&format=mp32&audioformat=mp32',
+            isDownloadable: true,
+          },
+          'low'
+        )
+      ).resolves.toContain('audioformat=mp31');
+
+      global.fetch = jest.fn(async () => ({
+        ok: true,
+        json: async () => ({ files: [{ name: 'song.mp3', length: '123' }] }),
+      })) as unknown as typeof fetch;
+
+      const archiveTrack = mapArchiveDoc({ identifier: 'pure-item' });
+      const resolved = await archiveSourceProvider.getStreamUrl(archiveTrack);
+      expect(resolved).toBe('https://archive.org/download/pure-item/song.mp3');
+      expect(archiveTrack.streamUrl).toBeUndefined();
+      expect(archiveTrack.durationMs).toBe(0);
+    });
+
+    it('filters hidden and explicit tracks cleanly', () => {
+      const clean = mapArchiveDoc({ identifier: 'clean' });
+      const explicitTrack = { ...mapArchiveDoc({ identifier: 'exp' }), explicit: true };
+      const hidden = mapArchiveDoc({ identifier: 'hid' });
+
+      expect(
+        filterVisibleTracks([clean, explicitTrack, hidden], {
+          explicitContent: false,
+          hiddenTrackIds: [hidden.id],
+        }).map((t) => t.id)
+      ).toEqual([clean.id]);
     });
   });
 });

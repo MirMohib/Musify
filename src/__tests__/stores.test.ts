@@ -1,4 +1,5 @@
 import { audioService } from '@/services/audio/AudioService';
+import { archiveSourceProvider } from '@/services/sources/archiveSource';
 import * as db from '@/services/storage/database';
 import { useDownloadStore } from '@/store/useDownloadStore';
 import { useLibraryStore } from '@/store/useLibraryStore';
@@ -71,11 +72,16 @@ describe('usePlayerStore & useLibraryStore', () => {
       playlists: [],
       likedTrackIds: [],
       recentlyPlayedIds: [],
+      playCountsByTrackId: {},
+      followedArtists: [],
+      hiddenTrackIds: [],
     });
     usePlayerStore.setState({
       currentTrack: null,
       queue: [],
       currentIndex: 0,
+      playHistory: [],
+      loadedTrackId: null,
       isPlaying: false,
       positionMs: 0,
       durationMs: 0,
@@ -184,5 +190,75 @@ describe('usePlayerStore & useLibraryStore', () => {
     usePlayerStore.getState().updateTrackColor(TRACK_1.id, '#123456');
     expect(usePlayerStore.getState().currentTrack?.dominantColor).toBe('#123456');
     expect(usePlayerStore.getState().queue[0]?.dominantColor).toBe('#123456');
+  });
+
+  it('prevents playTrack race conditions and resumes at 0:00 without reloading loaded tracks', async () => {
+    let resolveSlow!: (uri: string | null) => void;
+
+    // Force TRACK_1 without streamUrl so resolvePlayableUri awaits provider.getStreamUrl
+    const slowTrack: Track = {
+      ...TRACK_1,
+      id: 'archive:slow-track',
+      sourceId: 'archive',
+      sourceTrackId: 'slow-track',
+      streamUrl: undefined,
+    };
+    const spy = jest.spyOn(archiveSourceProvider, 'getStreamUrl').mockImplementationOnce(
+      () =>
+        new Promise<string | null>((resolve) => {
+          resolveSlow = resolve;
+        })
+    );
+
+    const firstPlay = usePlayerStore.getState().playTrack(slowTrack, [slowTrack, TRACK_2]);
+    const secondPlay = usePlayerStore.getState().playTrack(TRACK_2, [slowTrack, TRACK_2]);
+
+    await secondPlay;
+    resolveSlow('https://archive.org/download/slow/song.mp3');
+    await firstPlay;
+
+    // Newer playTrack (TRACK_2) must win and slowTrack must not overwrite it
+    expect(usePlayerStore.getState().currentTrack?.id).toBe(TRACK_2.id);
+    expect(audioService.loadAndPlay).toHaveBeenCalledTimes(1);
+    expect(audioService.loadAndPlay).toHaveBeenCalledWith(TRACK_2.streamUrl, TRACK_2);
+    spy.mockRestore();
+
+    // Pause right at positionMs = 0 and resume -> should call play(), NOT loadAndPlay()
+    await usePlayerStore.getState().togglePlayPause();
+    expect(usePlayerStore.getState().isPlaying).toBe(false);
+    expect(usePlayerStore.getState().positionMs).toBe(0);
+    await usePlayerStore.getState().togglePlayPause();
+    expect(audioService.play).toHaveBeenCalledTimes(1);
+    expect(audioService.loadAndPlay).toHaveBeenCalledTimes(1);
+  });
+
+  it('does not wrap previous() on index 0 when repeatMode is off and tracks shuffle history', async () => {
+    await usePlayerStore.getState().playTrack(TRACK_1, [TRACK_1, TRACK_2]);
+    await usePlayerStore.getState().previous();
+    expect(usePlayerStore.getState().currentTrack?.id).toBe(TRACK_1.id);
+    expect(audioService.seekTo).toHaveBeenCalledWith(0);
+
+    // Shuffle history unwinds back on previous()
+    usePlayerStore.getState().toggleShuffle();
+    await usePlayerStore.getState().next();
+    expect(usePlayerStore.getState().currentTrack?.id).toBe(TRACK_2.id);
+    await usePlayerStore.getState().previous();
+    expect(usePlayerStore.getState().currentTrack?.id).toBe(TRACK_1.id);
+  });
+
+  it('persists hidden tracks, artist follows, and increments playCountsByTrackId', async () => {
+    await useLibraryStore.getState().hideTrack(TRACK_1.id);
+    expect(useLibraryStore.getState().hiddenTrackIds).toContain(TRACK_1.id);
+    await useLibraryStore.getState().unhideTrack(TRACK_1.id);
+    expect(useLibraryStore.getState().hiddenTrackIds).not.toContain(TRACK_1.id);
+
+    expect(await useLibraryStore.getState().toggleFollowArtist('Artist A')).toBe(true);
+    expect(useLibraryStore.getState().followedArtists).toContain('Artist A');
+    expect(await useLibraryStore.getState().toggleFollowArtist('Artist A')).toBe(false);
+    expect(useLibraryStore.getState().followedArtists).not.toContain('Artist A');
+
+    await useLibraryStore.getState().recordPlayed(TRACK_1);
+    await useLibraryStore.getState().recordPlayed(TRACK_1);
+    expect(useLibraryStore.getState().playCountsByTrackId[TRACK_1.id]).toBe(2);
   });
 });

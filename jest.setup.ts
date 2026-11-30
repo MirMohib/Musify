@@ -13,6 +13,7 @@ jest.mock('expo-sqlite', () => {
     runAsync: jest.fn(() => Promise.resolve({ changes: 1, lastInsertRowId: 1 })),
     getAllAsync: jest.fn(() => Promise.resolve([])),
     getFirstAsync: jest.fn(() => Promise.resolve(null)),
+    withTransactionAsync: jest.fn(async (work: () => Promise<void>) => work()),
     closeAsync: jest.fn(() => Promise.resolve()),
   };
   return {

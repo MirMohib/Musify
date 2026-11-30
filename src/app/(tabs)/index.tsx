@@ -18,6 +18,7 @@ import { ProfileAvatar } from '@/components/ProfileAvatar';
 import { HomeFeedSkeleton } from '@/components/SkeletonLoader';
 import { TrackArtwork } from '@/components/TrackArtwork';
 import { FontFamily, Palette, Radii, Spacing } from '@/constants/theme';
+import { filterVisibleTracks } from '@/services/sources/sourceRegistry';
 import { useDownloadStore } from '@/store/useDownloadStore';
 import { useLibraryStore } from '@/store/useLibraryStore';
 import { usePlayerStore } from '@/store/usePlayerStore';
@@ -51,11 +52,13 @@ export default function HomeScreen() {
   const insets = useSafeAreaInsets();
   const theme = useAppTheme();
   const offlineOnly = useSettingsStore((s) => s.settings.offlineOnly);
+  const explicitContent = useSettingsStore((s) => s.settings.explicitContent);
   const openProfileDrawer = useSettingsStore((s) => s.openProfileDrawer);
 
   const tracksById = useLibraryStore((s) => s.tracksById);
   const playlists = useLibraryStore((s) => s.playlists);
   const recentlyPlayedIds = useLibraryStore((s) => s.recentlyPlayedIds);
+  const hiddenTrackIds = useLibraryStore((s) => s.hiddenTrackIds);
   const discoveryFeed = useLibraryStore((s) => s.discoveryFeed);
   const isLoadingFeed = useLibraryStore((s) => s.isLoadingFeed);
   const isScanningDevice = useLibraryStore((s) => s.isScanningDevice);
@@ -70,22 +73,33 @@ export default function HomeScreen() {
   );
 
   const recentTracks = useMemo(
-    () => recentlyPlayedIds.map((id) => tracksById[id]).filter(Boolean),
-    [recentlyPlayedIds, tracksById]
+    () =>
+      filterVisibleTracks(
+        recentlyPlayedIds.map((id) => tracksById[id]).filter(Boolean),
+        { explicitContent, hiddenTrackIds }
+      ),
+    [recentlyPlayedIds, tracksById, explicitContent, hiddenTrackIds]
   );
 
   const localTracks = useMemo(
-    () => Object.values(tracksById).filter((t) => t.sourceId === 'local'),
-    [tracksById]
+    () =>
+      filterVisibleTracks(
+        Object.values(tracksById).filter((t) => t.sourceId === 'local'),
+        { explicitContent, hiddenTrackIds }
+      ),
+    [tracksById, explicitContent, hiddenTrackIds]
   );
 
   const downloadedTracks = useMemo(
     () =>
-      Object.values(downloads)
-        .filter((d) => d.status === 'completed')
-        .map((d) => tracksById[d.trackId])
-        .filter(Boolean),
-    [downloads, tracksById]
+      filterVisibleTracks(
+        Object.values(downloads)
+          .filter((d) => d.status === 'completed')
+          .map((d) => tracksById[d.trackId])
+          .filter(Boolean),
+        { explicitContent, hiddenTrackIds }
+      ),
+    [downloads, tracksById, explicitContent, hiddenTrackIds]
   );
 
   const offlinePool = useMemo(
@@ -94,13 +108,30 @@ export default function HomeScreen() {
   );
 
   const musicTrending = useMemo(
-    () => [...discoveryFeed.audiusTracks, ...discoveryFeed.hearthisTracks],
-    [discoveryFeed.audiusTracks, discoveryFeed.hearthisTracks]
+    () =>
+      filterVisibleTracks(
+        [...discoveryFeed.audiusTracks, ...discoveryFeed.hearthisTracks],
+        { explicitContent, hiddenTrackIds }
+      ),
+    [discoveryFeed.audiusTracks, discoveryFeed.hearthisTracks, explicitContent, hiddenTrackIds]
+  );
+
+  const customTrending = useMemo(
+    () =>
+      filterVisibleTracks(discoveryFeed.customTracks, {
+        explicitContent,
+        hiddenTrackIds,
+      }),
+    [discoveryFeed.customTracks, explicitContent, hiddenTrackIds]
   );
 
   const ccTracks = useMemo(
-    () => [...discoveryFeed.jamendoTracks, ...discoveryFeed.archiveTracks],
-    [discoveryFeed.jamendoTracks, discoveryFeed.archiveTracks]
+    () =>
+      filterVisibleTracks(
+        [...discoveryFeed.jamendoTracks, ...discoveryFeed.archiveTracks],
+        { explicitContent, hiddenTrackIds }
+      ),
+    [discoveryFeed.jamendoTracks, discoveryFeed.archiveTracks, explicitContent, hiddenTrackIds]
   );
 
   // Up to 8 quick-access tiles (2x4 grid) dynamically built from real user data
@@ -334,6 +365,8 @@ export default function HomeScreen() {
       )}
 
       {/* Horizontal Shelves */}
+      {showMusic && renderCardShelf('From Your Server', customTrending, 'From Your Server', true)}
+
       {showMusic && renderCardShelf('Trending Now', musicTrending, 'Trending Now', true)}
 
       {showMusic && renderCardShelf('Jump back in', recentTracks, 'Jump back in')}

@@ -70,13 +70,20 @@ export async function resolvePlayableUri(
     throw new OfflineModeError();
   }
 
+  const effectiveQuality = settings.dataSaver ? 'low' : settings.audioQuality;
+  const provider = getProvider(track.sourceId);
+
+  if (provider && (track.sourceId === 'custom' || track.sourceId === 'jamendo')) {
+    const qualityAware = await provider.getStreamUrl(track, effectiveQuality);
+    if (qualityAware) return qualityAware;
+  }
+
   if (track.streamUrl) {
     return track.streamUrl;
   }
 
-  const provider = getProvider(track.sourceId);
   if (provider) {
-    const resolved = await provider.getStreamUrl(track, settings.audioQuality);
+    const resolved = await provider.getStreamUrl(track, effectiveQuality);
     if (resolved) return resolved;
   }
 
@@ -87,6 +94,26 @@ export function isTrackDownloadable(track: Track): boolean {
   if (track.sourceId === 'local' || track.sourceId === 'seeded') return false;
   const provider = getProvider(track.sourceId);
   return provider ? provider.isDownloadable(track) : false;
+}
+
+export interface TrackFilterOptions {
+  explicitContent?: boolean;
+  hiddenTrackIds?: string[];
+}
+
+export function filterVisibleTracks(
+  tracks: Track[],
+  options?: TrackFilterOptions
+): Track[] {
+  const hiddenSet = options?.hiddenTrackIds?.length ? new Set(options.hiddenTrackIds) : null;
+  const allowExplicit = options?.explicitContent ?? true;
+  if (!hiddenSet && allowExplicit) return tracks;
+
+  return tracks.filter((t) => {
+    if (hiddenSet?.has(t.id)) return false;
+    if (!allowExplicit && t.explicit) return false;
+    return true;
+  });
 }
 
 export interface UnifiedSearchOutput {
@@ -101,7 +128,8 @@ export interface UnifiedSearchOutput {
 export async function searchAllSources(
   query: string,
   offlineOnly: boolean,
-  sourceFilter?: MusicSourceId | 'all'
+  sourceFilter?: MusicSourceId | 'all',
+  filterOptions?: TrackFilterOptions
 ): Promise<UnifiedSearchOutput> {
   const q = query.trim();
   if (!q) return { tracks: [], errors: [] };
@@ -137,11 +165,13 @@ export async function searchAllSources(
     }
   }
 
-  if (merged.length > 0) {
-    upsertTracks(merged).catch(() => {});
+  const filtered = filterVisibleTracks(merged, filterOptions);
+
+  if (filtered.length > 0) {
+    upsertTracks(filtered).catch(() => {});
   }
 
-  return { tracks: merged, errors };
+  return { tracks: filtered, errors };
 }
 
 export interface DiscoveryFeed {
@@ -150,46 +180,65 @@ export interface DiscoveryFeed {
   archiveTracks: Track[];
   hearthisTracks: Track[];
   radioTracks: Track[];
+  customTracks: Track[];
   allTracks: Track[];
 }
 
-export async function fetchDiscoveryFeed(): Promise<DiscoveryFeed> {
-  const [audiusTracks, jamendoTracks, archiveTracks, hearthisTracks, radioTracks] =
+export async function fetchDiscoveryFeed(
+  filterOptions?: TrackFilterOptions & { dataSaver?: boolean }
+): Promise<DiscoveryFeed> {
+  const limitMain = filterOptions?.dataSaver ? 6 : 10;
+  const limitSecondary = filterOptions?.dataSaver ? 5 : 8;
+
+  const [audiusTracks, jamendoTracks, archiveTracks, hearthisTracks, radioTracks, customTracks] =
     await Promise.all([
       audiusSourceProvider.getTrending
-        ? audiusSourceProvider.getTrending(10).catch(() => [])
+        ? audiusSourceProvider.getTrending(limitMain).catch(() => [])
         : Promise.resolve([]),
       jamendoSourceProvider.isConfigured() && jamendoSourceProvider.getTrending
-        ? jamendoSourceProvider.getTrending(8).catch(() => [])
+        ? jamendoSourceProvider.getTrending(limitSecondary).catch(() => [])
         : Promise.resolve([]),
       archiveSourceProvider.getTrending
-        ? archiveSourceProvider.getTrending(8).catch(() => [])
+        ? archiveSourceProvider.getTrending(limitSecondary).catch(() => [])
         : Promise.resolve([]),
       hearthisSourceProvider.getTrending
-        ? hearthisSourceProvider.getTrending(8).catch(() => [])
+        ? hearthisSourceProvider.getTrending(limitSecondary).catch(() => [])
         : Promise.resolve([]),
       radioSourceProvider.getTrending
-        ? radioSourceProvider.getTrending(6).catch(() => [])
+        ? radioSourceProvider.getTrending(filterOptions?.dataSaver ? 4 : 6).catch(() => [])
+        : Promise.resolve([]),
+      customApiSourceProvider.isConfigured() && customApiSourceProvider.getTrending
+        ? customApiSourceProvider.getTrending(limitMain).catch(() => [])
         : Promise.resolve([]),
     ]);
 
+  const filter = (list: Track[]) => filterVisibleTracks(list, filterOptions);
+  const fAudius = filter(audiusTracks);
+  const fJamendo = filter(jamendoTracks);
+  const fArchive = filter(archiveTracks);
+  const fHearthis = filter(hearthisTracks);
+  const fRadio = filter(radioTracks);
+  const fCustom = filter(customTracks);
+
   const allTracks = [
-    ...audiusTracks,
-    ...hearthisTracks,
-    ...jamendoTracks,
-    ...archiveTracks,
-    ...radioTracks,
+    ...fCustom,
+    ...fAudius,
+    ...fHearthis,
+    ...fJamendo,
+    ...fArchive,
+    ...fRadio,
   ];
   if (allTracks.length > 0) {
     upsertTracks(allTracks).catch(() => {});
   }
 
   return {
-    audiusTracks,
-    jamendoTracks,
-    archiveTracks,
-    hearthisTracks,
-    radioTracks,
+    audiusTracks: fAudius,
+    jamendoTracks: fJamendo,
+    archiveTracks: fArchive,
+    hearthisTracks: fHearthis,
+    radioTracks: fRadio,
+    customTracks: fCustom,
     allTracks,
   };
 }
