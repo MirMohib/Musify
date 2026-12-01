@@ -23,7 +23,6 @@ import { TrackArtwork } from '@/components/TrackArtwork';
 import { BROWSE_GENRES, type BrowseGenre } from '@/data/seedCatalog';
 import { FontFamily, Palette, Radii, Spacing } from '@/constants/theme';
 import { customApiSourceProvider } from '@/services/sources/customApiSource';
-import { jamendoSourceProvider } from '@/services/sources/jamendoSource';
 import { searchAllSources } from '@/services/sources/sourceRegistry';
 import { useDownloadStore } from '@/store/useDownloadStore';
 import { useLibraryStore } from '@/store/useLibraryStore';
@@ -33,12 +32,10 @@ import type { MusicSourceId, Track } from '@/types/music';
 
 const SOURCE_FILTERS: { id: MusicSourceId | 'all'; label: string }[] = [
   { id: 'all', label: 'All Sources' },
+  { id: 'custom', label: 'Custom' },
   { id: 'audius', label: 'Audius' },
   { id: 'hearthis', label: 'HearThis' },
-  { id: 'radio', label: 'Radio' },
   { id: 'archive', label: 'Archive' },
-  { id: 'jamendo', label: 'Jamendo' },
-  { id: 'custom', label: 'Custom' },
   { id: 'local', label: 'Device' },
 ];
 
@@ -262,9 +259,7 @@ export default function SearchScreen() {
         >
           {SOURCE_FILTERS.map((f) => {
             const active = sourceFilter === f.id;
-            const unconfigured =
-              (f.id === 'jamendo' && !jamendoSourceProvider.isConfigured()) ||
-              (f.id === 'custom' && !customApiSourceProvider.isConfigured());
+            const unconfigured = f.id === 'custom' && !customApiSourceProvider.isConfigured();
             return (
               <Pressable
                 key={f.id}
@@ -291,16 +286,6 @@ export default function SearchScreen() {
           })}
         </ScrollView>
 
-        {sourceFilter === 'jamendo' && !jamendoSourceProvider.isConfigured() && (
-          <View style={[styles.infoBanner, { backgroundColor: theme.surfaceElevated }]}>
-            <Text style={[styles.infoText, { color: theme.textSecondary }]}>
-              Set <Text style={{ color: theme.text }}>EXPO_PUBLIC_JAMENDO_CLIENT_ID</Text> in{' '}
-              <Text style={{ color: theme.text }}>.env</Text> to search Jamendo. Audius, HearThis,
-              Radio, Internet Archive &amp; Device Music work immediately.
-            </Text>
-          </View>
-        )}
-
         {sourceFilter === 'custom' && !customApiSourceProvider.isConfigured() && (
           <Pressable
             onPress={() => router.push('/settings')}
@@ -325,8 +310,8 @@ export default function SearchScreen() {
             </View>
             {recentSearches.length === 0 ? (
               <Text style={[styles.emptyHint, { color: theme.textSecondary }]}>
-                Search free tracks, mixes, and live stations across Audius, HearThis.at, Radio
-                Browser, Internet Archive, Jamendo, your custom server, and this device.
+                Search tracks, mixes, and local audio across your custom server, Audius,
+                HearThis.at, Internet Archive, and this device.
               </Text>
             ) : (
               recentSearches.map((item) => (

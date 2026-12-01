@@ -25,12 +25,11 @@ import { usePlayerStore } from '@/store/usePlayerStore';
 import { useAppTheme, useSettingsStore } from '@/store/useSettingsStore';
 import type { Track } from '@/types/music';
 
-type HomeFilter = 'all' | 'music' | 'radio' | 'offline';
+type HomeFilter = 'all' | 'music' | 'offline';
 
 const HOME_FILTERS: { id: HomeFilter; label: string }[] = [
   { id: 'all', label: 'All' },
   { id: 'music', label: 'Music' },
-  { id: 'radio', label: 'Radio' },
   { id: 'offline', label: 'Offline' },
 ];
 
@@ -268,7 +267,7 @@ export default function HomeScreen() {
 
   const effectiveFilter: HomeFilter = offlineOnly ? 'offline' : activeFilter;
   const showMusic = effectiveFilter === 'all' || effectiveFilter === 'music';
-  const showRadio = effectiveFilter === 'all' || effectiveFilter === 'radio';
+  const showRadio = effectiveFilter === 'all';
   const showOffline = effectiveFilter === 'all' || effectiveFilter === 'offline';
 
   return (
