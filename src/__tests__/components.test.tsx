@@ -5,6 +5,7 @@ import { SafeAreaProvider } from 'react-native-safe-area-context';
 import { AppEntranceLoader } from '@/components/AppEntranceLoader';
 import { AppUpdateBanner } from '@/components/AppUpdateBanner';
 import { MiniPlayer } from '@/components/MiniPlayer';
+import { PlaylistCollageArtwork } from '@/components/PlaylistCollageArtwork';
 import { AddToPlaylistModal } from '@/components/PlaylistModal';
 import { ProfileAvatar } from '@/components/ProfileAvatar';
 import { ProfileDrawer } from '@/components/ProfileDrawer';
@@ -98,8 +99,8 @@ describe('UI components', () => {
     );
     expect(getByText('Solar Echoes')).toBeTruthy();
     expect(getByText('Stellardrone')).toBeTruthy();
-    expect(getByLabelText('Connect to a device')).toBeTruthy();
     expect(getByLabelText('Save to library or playlist')).toBeTruthy();
+    expect(getByLabelText('Next track')).toBeTruthy();
 
     await act(async () => {
       usePlayerStore.setState({ currentTrack: null });
@@ -263,5 +264,30 @@ describe('UI components', () => {
     await fireEvent.press(getByTestId('ota-dismiss-button'));
     expect(useAppUpdateStore.getState().bannerVisible).toBe(false);
     expect(useAppUpdateStore.getState().dismissed).toBe(true);
+  });
+
+  it('renders PlayingEqualizer in active SongTile and 2x2 PlaylistCollageArtwork for 4+ covers', async () => {
+    usePlayerStore.setState({ isPlaying: true });
+    const { getByLabelText, rerender } = await render(
+      <SongTile track={SAMPLE_TRACK} isActive onPress={jest.fn()} />
+    );
+    expect(getByLabelText('Currently playing')).toBeTruthy();
+
+    await act(async () => {
+      usePlayerStore.setState({ isPlaying: false });
+    });
+    await rerender(<SongTile track={SAMPLE_TRACK} isActive onPress={jest.fn()} />);
+    expect(getByLabelText('Paused track')).toBeTruthy();
+
+    const collageTracks: Track[] = [1, 2, 3, 4].map((n) => ({
+      ...SAMPLE_TRACK,
+      id: `audius:c${n}`,
+      artworkUrl: `https://example.com/art-${n}.jpg`,
+    }));
+
+    const { toJSON } = await render(
+      <PlaylistCollageArtwork tracks={collageTracks} size={64} />
+    );
+    expect(toJSON()).toBeTruthy();
   });
 });

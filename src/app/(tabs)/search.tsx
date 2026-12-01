@@ -23,12 +23,13 @@ import { TrackArtwork } from '@/components/TrackArtwork';
 import { BROWSE_GENRES, type BrowseGenre } from '@/data/seedCatalog';
 import { FontFamily, Palette, Radii, Spacing } from '@/constants/theme';
 import { customApiSourceProvider } from '@/services/sources/customApiSource';
-import { searchAllSources } from '@/services/sources/sourceRegistry';
+import { isTrackDownloadable, searchAllSources } from '@/services/sources/sourceRegistry';
 import { useDownloadStore } from '@/store/useDownloadStore';
 import { useLibraryStore } from '@/store/useLibraryStore';
 import { usePlayerStore } from '@/store/usePlayerStore';
 import { useAppTheme, useSettingsStore } from '@/store/useSettingsStore';
 import type { MusicSourceId, Track } from '@/types/music';
+import { getSourceLabel } from '@/utils/format';
 
 const SOURCE_FILTERS: { id: MusicSourceId | 'all'; label: string }[] = [
   { id: 'all', label: 'All Sources' },
@@ -116,9 +117,15 @@ export default function SearchScreen() {
   const [isSearching, setIsSearching] = useState(false);
   const [query, setQuery] = useState('');
   const [sourceFilter, setSourceFilter] = useState<MusicSourceId | 'all'>('all');
+  const [downloadableOnly, setDownloadableOnly] = useState(false);
   const [loading, setLoading] = useState(false);
   const [results, setResults] = useState<Track[]>([]);
   const [sourceErrors, setSourceErrors] = useState<string[]>([]);
+
+  const visibleResults = useMemo(
+    () => (downloadableOnly ? results.filter((t) => isTrackDownloadable(t)) : results),
+    [results, downloadableOnly]
+  );
 
   const artworkPool = useMemo(() => {
     const combined = [...discoveryFeed.allTracks, ...Object.values(tracksById)];
@@ -182,9 +189,13 @@ export default function SearchScreen() {
         subtitle: `Song · ${track.artist}`,
         artworkUrl: track.artworkUrl,
       });
-      await playTrack(track, results.length > 0 ? results : [track], query.trim() || 'Search');
+      await playTrack(
+        track,
+        visibleResults.length > 0 ? visibleResults : [track],
+        query.trim() || 'Search'
+      );
     },
-    [addRecentSearch, playTrack, query, results]
+    [addRecentSearch, playTrack, query, visibleResults]
   );
 
   const handleDownload = useCallback(
@@ -284,6 +295,26 @@ export default function SearchScreen() {
               </Pressable>
             );
           })}
+
+          <Pressable
+            onPress={() => setDownloadableOnly((v) => !v)}
+            style={[
+              styles.filterPill,
+              {
+                backgroundColor: downloadableOnly ? Palette.brandGreen : theme.surfaceElevated,
+                borderColor: downloadableOnly ? Palette.brandGreen : theme.border,
+              },
+            ]}
+          >
+            <Text
+              style={[
+                styles.filterPillText,
+                { color: downloadableOnly ? '#121212' : theme.text },
+              ]}
+            >
+              Downloadable
+            </Text>
+          </Pressable>
         </ScrollView>
 
         {sourceFilter === 'custom' && !customApiSourceProvider.isConfigured() && (
@@ -344,23 +375,93 @@ export default function SearchScreen() {
           </View>
         ) : (
           <FlatList
-            data={results}
+            data={visibleResults.slice(1)}
             keyExtractor={keyExtractor}
             windowSize={7}
             maxToRenderPerBatch={8}
             initialNumToRender={10}
             removeClippedSubviews={Platform.OS !== 'web'}
             ListHeaderComponent={
-              sourceErrors.length > 0 ? (
-                <Text style={styles.warningText}>{sourceErrors.join(' · ')}</Text>
-              ) : undefined
+              <View>
+                {sourceErrors.length > 0 && (
+                  <Text style={styles.warningText}>{sourceErrors.join(' · ')}</Text>
+                )}
+                {visibleResults[0] && (
+                  <View style={styles.topResultSection}>
+                    <Text style={[styles.topResultHeading, { color: theme.text }]}>
+                      Top result
+                    </Text>
+                    <Pressable
+                      onPress={() => handleTrackPress(visibleResults[0])}
+                      style={({ pressed }) => [
+                        styles.topResultCard,
+                        { backgroundColor: theme.surfaceElevated },
+                        pressed && { opacity: 0.85 },
+                      ]}
+                      accessibilityLabel={`Play top result ${visibleResults[0].title}`}
+                    >
+                      <TrackArtwork
+                        artworkUrl={visibleResults[0].artworkUrl}
+                        localArtworkUri={visibleResults[0].localArtworkUri}
+                        artworkAsset={visibleResults[0].artworkAsset}
+                        dominantColor={visibleResults[0].dominantColor}
+                        size={68}
+                        borderRadius={Radii.lg}
+                      />
+                      <View style={styles.topResultMeta}>
+                        <View style={styles.topResultBadges}>
+                          <Text style={styles.topResultTag}>
+                            {getSourceLabel(visibleResults[0].sourceId)}
+                          </Text>
+                          {isTrackDownloadable(visibleResults[0]) && (
+                            <Ionicons
+                              name="arrow-down-circle"
+                              size={14}
+                              color={Palette.brandGreen}
+                            />
+                          )}
+                        </View>
+                        <Text
+                          style={[styles.topResultTitle, { color: theme.text }]}
+                          numberOfLines={1}
+                        >
+                          {visibleResults[0].title}
+                        </Text>
+                        <Text
+                          style={[styles.topResultArtist, { color: theme.textSecondary }]}
+                          numberOfLines={1}
+                        >
+                          {visibleResults[0].artist}
+                        </Text>
+                      </View>
+                      <View style={styles.topResultPlayBtn}>
+                        <Ionicons
+                          name={
+                            currentTrack?.id === visibleResults[0].id ? 'volume-high' : 'play'
+                          }
+                          size={20}
+                          color="#121212"
+                          style={currentTrack?.id !== visibleResults[0].id ? { marginLeft: 2 } : undefined}
+                        />
+                      </View>
+                    </Pressable>
+                    {visibleResults.length > 1 && (
+                      <Text style={[styles.songsHeading, { color: theme.text }]}>Songs</Text>
+                    )}
+                  </View>
+                )}
+              </View>
             }
             ListEmptyComponent={
-              <View style={styles.centerState}>
-                <Text style={[styles.emptyHint, { color: theme.textSecondary }]}>
-                  No tracks found for “{query}”. Try another keyword or source filter.
-                </Text>
-              </View>
+              visibleResults.length === 0 ? (
+                <View style={styles.centerState}>
+                  <Text style={[styles.emptyHint, { color: theme.textSecondary }]}>
+                    {downloadableOnly && results.length > 0
+                      ? `No downloadable results for “${query}”. Turn off the Downloadable filter to see stream-only matches.`
+                      : `No tracks found for “${query}”. Try another keyword or source filter.`}
+                  </Text>
+                </View>
+              ) : undefined
             }
             renderItem={renderSearchItem}
           />
@@ -699,5 +800,60 @@ const styles = StyleSheet.create({
     color: Palette.warning,
     paddingHorizontal: Spacing.lg,
     paddingVertical: 6,
+  },
+  topResultSection: {
+    paddingHorizontal: Spacing.lg,
+    paddingTop: Spacing.sm,
+    paddingBottom: Spacing.xs,
+  },
+  topResultHeading: {
+    fontFamily: FontFamily.bold,
+    fontSize: 16,
+    marginBottom: Spacing.sm,
+  },
+  topResultCard: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    padding: Spacing.md,
+    borderRadius: Radii.xl,
+    gap: Spacing.md,
+  },
+  topResultMeta: {
+    flex: 1,
+    gap: 3,
+  },
+  topResultBadges: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 6,
+  },
+  topResultTag: {
+    fontFamily: FontFamily.bold,
+    fontSize: 10.5,
+    textTransform: 'uppercase',
+    letterSpacing: 0.6,
+    color: Palette.brandGreen,
+  },
+  topResultTitle: {
+    fontFamily: FontFamily.bold,
+    fontSize: 16,
+  },
+  topResultArtist: {
+    fontFamily: FontFamily.medium,
+    fontSize: 13,
+  },
+  topResultPlayBtn: {
+    width: 42,
+    height: 42,
+    borderRadius: 21,
+    backgroundColor: Palette.brandGreen,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  songsHeading: {
+    fontFamily: FontFamily.bold,
+    fontSize: 15,
+    marginTop: Spacing.lg,
+    marginBottom: Spacing.xs,
   },
 });

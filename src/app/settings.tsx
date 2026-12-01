@@ -16,7 +16,7 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { DockedMiniPlayerFooter } from '@/components/DockedMiniPlayerFooter';
 import { ProfileAvatar } from '@/components/ProfileAvatar';
-import { FontFamily, Palette, Spacing } from '@/constants/theme';
+import { FontFamily, Palette, Radii, Spacing } from '@/constants/theme';
 import {
   exportLibraryBackup,
   importLibraryBackupFromFile,
@@ -167,162 +167,212 @@ export default function SettingsScreen() {
     );
   };
 
-  const rows: {
+  type SettingRow = {
+    icon: keyof typeof Ionicons.glyphMap;
+    iconColor?: string;
     label: string;
     value?: string;
     onPress: () => void;
     toggle?: boolean;
     toggleValue?: boolean;
     onToggle?: (v: boolean) => void;
-  }[] = [
+  };
+
+  const sections: { title: string; items: SettingRow[] }[] = [
     {
-      label: 'Offline only',
-      value: 'Play downloaded & device music only',
-      toggle: true,
-      toggleValue: settings.offlineOnly,
-      onToggle: (v) => updateSettings({ offlineOnly: v }),
-      onPress: () => updateSettings({ offlineOnly: !settings.offlineOnly }),
+      title: 'Playback',
+      items: [
+        {
+          icon: 'musical-notes-outline',
+          label: 'Audio Quality',
+          value: `Streaming: ${settings.audioQuality.toUpperCase()}`,
+          onPress: () => cycleQuality('audioQuality'),
+        },
+        {
+          icon: 'infinite',
+          iconColor: Palette.brandGreen,
+          label: 'Autoplay Similar Songs',
+          value: 'Keep Endless Mix playing when queue ends',
+          toggle: true,
+          toggleValue: settings.autoplaySimilar,
+          onToggle: (v) => updateSettings({ autoplaySimilar: v }),
+          onPress: () => updateSettings({ autoplaySimilar: !settings.autoplaySimilar }),
+        },
+        {
+          icon: 'shield-checkmark-outline',
+          label: 'Explicit Content',
+          toggle: true,
+          toggleValue: settings.explicitContent,
+          onToggle: (v) => updateSettings({ explicitContent: v }),
+          onPress: () => updateSettings({ explicitContent: !settings.explicitContent }),
+        },
+        {
+          icon: 'list-outline',
+          label: 'Playback Queue',
+          onPress: () => router.push('/queue'),
+        },
+        {
+          icon: 'phone-portrait-outline',
+          label: 'Devices',
+          value: 'Output & Group Session',
+          onPress: () => router.push('/devices'),
+        },
+      ],
     },
     {
-      label: 'Theme',
-      value: currentThemeLabel,
-      onPress: cycleTheme,
+      title: 'Downloads & Storage',
+      items: [
+        {
+          icon: 'cloud-offline-outline',
+          iconColor: settings.offlineOnly ? Palette.brandGreen : undefined,
+          label: 'Offline only',
+          value: 'Play downloaded & device music only',
+          toggle: true,
+          toggleValue: settings.offlineOnly,
+          onToggle: (v) => updateSettings({ offlineOnly: v }),
+          onPress: () => updateSettings({ offlineOnly: !settings.offlineOnly }),
+        },
+        {
+          icon: 'arrow-down-circle-outline',
+          label: 'Download Quality',
+          value: settings.downloadQuality.toUpperCase(),
+          onPress: () => cycleQuality('downloadQuality'),
+        },
+        {
+          icon: 'folder-outline',
+          label: 'Storage & Downloads',
+          value: `${formatBytes(totalBytesUsed)} used · Limit ${settings.maxDownloadStorageMb} MB`,
+          onPress: () => router.push('/downloads'),
+        },
+        {
+          icon: 'save-outline',
+          label: 'Download Location',
+          value: settings.downloadLocation === 'documents' ? 'App Documents' : 'App Cache',
+          onPress: () =>
+            updateSettings({
+              downloadLocation:
+                settings.downloadLocation === 'documents' ? 'cache' : 'documents',
+            }),
+        },
+        {
+          icon: 'speedometer-outline',
+          label: 'Max Download Storage Limit',
+          value: `${settings.maxDownloadStorageMb} MB (tap to change)`,
+          onPress: cycleStorageLimit,
+        },
+        {
+          icon: 'cellular-outline',
+          label: 'Data Saver',
+          toggle: true,
+          toggleValue: settings.dataSaver,
+          onToggle: (v) => updateSettings({ dataSaver: v }),
+          onPress: () => updateSettings({ dataSaver: !settings.dataSaver }),
+        },
+      ],
     },
     {
-      label: 'Audio Quality',
-      value: `Streaming: ${settings.audioQuality.toUpperCase()}`,
-      onPress: () => cycleQuality('audioQuality'),
+      title: 'Appearance',
+      items: [
+        {
+          icon: 'color-palette-outline',
+          label: 'Theme',
+          value: currentThemeLabel,
+          onPress: cycleTheme,
+        },
+      ],
     },
     {
-      label: 'Download Quality',
-      value: settings.downloadQuality.toUpperCase(),
-      onPress: () => cycleQuality('downloadQuality'),
-    },
-    {
-      label: 'Storage & Downloads',
-      value: `${formatBytes(totalBytesUsed)} used · Limit ${settings.maxDownloadStorageMb} MB`,
-      onPress: () => router.push('/downloads'),
-    },
-    {
-      label: 'Download Location',
-      value: settings.downloadLocation === 'documents' ? 'App Documents' : 'App Cache',
-      onPress: () =>
-        updateSettings({
-          downloadLocation:
-            settings.downloadLocation === 'documents' ? 'cache' : 'documents',
-        }),
-    },
-    {
-      label: 'Max Download Storage Limit',
-      value: `${settings.maxDownloadStorageMb} MB (tap to change)`,
-      onPress: cycleStorageLimit,
-    },
-    {
-      label: 'Data Saver',
-      toggle: true,
-      toggleValue: settings.dataSaver,
-      onToggle: (v) => updateSettings({ dataSaver: v }),
-      onPress: () => updateSettings({ dataSaver: !settings.dataSaver }),
-    },
-    {
-      label: 'Explicit Content',
-      toggle: true,
-      toggleValue: settings.explicitContent,
-      onToggle: (v) => updateSettings({ explicitContent: v }),
-      onPress: () => updateSettings({ explicitContent: !settings.explicitContent }),
-    },
-    {
-      label: 'Autoplay Similar Songs',
-      value: 'Keep Endless Mix playing when queue ends',
-      toggle: true,
-      toggleValue: settings.autoplaySimilar,
-      onToggle: (v) => updateSettings({ autoplaySimilar: v }),
-      onPress: () => updateSettings({ autoplaySimilar: !settings.autoplaySimilar }),
-    },
-    {
-      label: 'Custom Audio Server',
-      value: settings.customApiUrl
-        ? `${settings.customApiUrl} · ${settings.customApiDownloadable ? 'Downloads on' : 'Stream only'}`
-        : 'Not configured (tap to set REST API URL)',
-      onPress: openCustomServerModal,
-    },
-    {
-      label: 'Devices',
-      value: 'Output & Group Session',
-      onPress: () => router.push('/devices'),
-    },
-    {
-      label: 'Playback Queue',
-      onPress: () => router.push('/queue'),
-    },
-    {
-      label: 'Export Library Backup',
-      value: 'Save playlists, likes & settings to JSON',
-      onPress: async () => {
-        try {
-          const res = await exportLibraryBackup();
-          if (!res.canceled) {
-            Alert.alert(
-              'Backup Saved',
-              `Exported ${res.playlistsCount} playlist(s) and ${res.likedCount} liked song(s).`
-            );
-          }
-        } catch (err) {
-          Alert.alert(
-            'Export Failed',
-            err instanceof Error ? err.message : 'Unable to export backup.'
-          );
-        }
-      },
-    },
-    {
-      label: 'Restore Library Backup',
-      value: 'Import playlists, likes & settings from JSON',
-      onPress: async () => {
-        try {
-          const res = await importLibraryBackupFromFile();
-          if (!res.canceled) {
-            if (!settings.offlineOnly) {
-              useLibraryStore.getState().refreshDiscovery().catch(() => {});
+      title: 'Server & Library',
+      items: [
+        {
+          icon: 'server-outline',
+          iconColor: settings.customApiUrl ? Palette.brandGreen : undefined,
+          label: 'Custom Audio Server',
+          value: settings.customApiUrl
+            ? `${settings.customApiUrl} · ${settings.customApiDownloadable ? 'Downloads on' : 'Stream only'}`
+            : 'Not configured (tap to set REST API URL)',
+          onPress: openCustomServerModal,
+        },
+        {
+          icon: 'download-outline',
+          label: 'Export Library Backup',
+          value: 'Save playlists, likes & settings to JSON',
+          onPress: async () => {
+            try {
+              const res = await exportLibraryBackup();
+              if (!res.canceled) {
+                Alert.alert(
+                  'Backup Saved',
+                  `Exported ${res.playlistsCount} playlist(s) and ${res.likedCount} liked song(s).`
+                );
+              }
+            } catch (err) {
+              Alert.alert(
+                'Export Failed',
+                err instanceof Error ? err.message : 'Unable to export backup.'
+              );
             }
-            Alert.alert(
-              'Backup Restored',
-              `Imported ${res.playlistsImported} playlist(s) and ${res.likedImported} liked song(s).`
-            );
-          }
-        } catch (err) {
-          Alert.alert(
-            'Restore Failed',
-            err instanceof Error ? err.message : 'Unable to restore backup.'
-          );
-        }
-      },
+          },
+        },
+        {
+          icon: 'push-outline',
+          label: 'Restore Library Backup',
+          value: 'Import playlists, likes & settings from JSON',
+          onPress: async () => {
+            try {
+              const res = await importLibraryBackupFromFile();
+              if (!res.canceled) {
+                if (!settings.offlineOnly) {
+                  useLibraryStore.getState().refreshDiscovery().catch(() => {});
+                }
+                Alert.alert(
+                  'Backup Restored',
+                  `Imported ${res.playlistsImported} playlist(s) and ${res.likedImported} liked song(s).`
+                );
+              }
+            } catch (err) {
+              Alert.alert(
+                'Restore Failed',
+                err instanceof Error ? err.message : 'Unable to restore backup.'
+              );
+            }
+          },
+        },
+        {
+          icon: 'person-circle-outline',
+          label: 'Local Profile & Welcome Setup',
+          value: profile.isGuest
+            ? 'Guest session (stored on device)'
+            : `${profile.name} · Stored locally`,
+          onPress: () =>
+            Alert.alert('Local Profile', `Using local profile "${profile.name}".`, [
+              {
+                text: 'Edit Profile',
+                onPress: () => router.push('/profile'),
+              },
+              {
+                text: 'Replay Setup',
+                onPress: async () => {
+                  await resetToOnboarding();
+                  router.replace('/onboarding/start');
+                },
+              },
+              { text: 'Close', style: 'cancel' },
+            ]),
+        },
+      ],
     },
     {
-      label: 'Local Profile & Welcome Setup',
-      value: profile.isGuest
-        ? 'Guest session (stored on device)'
-        : `${profile.name} · Stored locally`,
-      onPress: () =>
-        Alert.alert('Local Profile', `Using local profile "${profile.name}".`, [
-          {
-            text: 'Edit Profile',
-            onPress: () => router.push('/profile'),
-          },
-          {
-            text: 'Replay Setup',
-            onPress: async () => {
-              await resetToOnboarding();
-              router.replace('/onboarding/start');
-            },
-          },
-          { text: 'Close', style: 'cancel' },
-        ]),
-    },
-    {
-      label: 'App Updates',
-      value: appUpdatesSubtitle,
-      onPress: handleCheckUpdates,
+      title: 'App & Updates',
+      items: [
+        {
+          icon: 'cloud-download-outline',
+          iconColor: Palette.brandGreen,
+          label: 'App Updates',
+          value: appUpdatesSubtitle,
+          onPress: handleCheckUpdates,
+        },
+      ],
     },
   ];
 
@@ -345,7 +395,10 @@ export default function SettingsScreen() {
       </View>
 
       <ScrollView contentContainerStyle={styles.list} showsVerticalScrollIndicator={false}>
-        <Pressable onPress={() => router.push('/profile')} style={styles.profileRow}>
+        <Pressable
+          onPress={() => router.push('/profile')}
+          style={[styles.profileRow, { backgroundColor: theme.surfaceElevated }]}
+        >
           <ProfileAvatar size={56} />
           <View style={{ flex: 1 }}>
             <Text style={[styles.profileName, { color: theme.text }]}>{profile.name}</Text>
@@ -356,32 +409,61 @@ export default function SettingsScreen() {
           <Ionicons name="chevron-forward" size={20} color={theme.textSecondary} />
         </Pressable>
 
-        {rows.map((row) => (
-          <Pressable
-            key={row.label}
-            onPress={row.onPress}
-            style={({ pressed }) => [styles.row, pressed && { opacity: 0.7 }]}
-          >
-            <View style={{ flex: 1 }}>
-              <Text style={[styles.rowLabel, { color: theme.text }]}>{row.label}</Text>
-              {row.value && (
-                <Text style={[styles.rowValue, { color: theme.textSecondary }]}>
-                  {row.value}
-                </Text>
-              )}
-            </View>
+        {sections.map((section) => (
+          <View key={section.title} style={styles.sectionWrap}>
+            <Text style={[styles.sectionTitle, { color: theme.textSecondary }]}>
+              {section.title}
+            </Text>
+            <View style={[styles.sectionCard, { backgroundColor: theme.surfaceElevated }]}>
+              {section.items.map((row, idx) => (
+                <Pressable
+                  key={row.label}
+                  onPress={row.onPress}
+                  style={({ pressed }) => [
+                    styles.row,
+                    idx < section.items.length - 1 && {
+                      borderBottomWidth: StyleSheet.hairlineWidth,
+                      borderBottomColor: theme.border,
+                    },
+                    pressed && { opacity: 0.7 },
+                  ]}
+                >
+                  <View
+                    style={[
+                      styles.rowIconBadge,
+                      { backgroundColor: theme.surface },
+                    ]}
+                  >
+                    <Ionicons
+                      name={row.icon}
+                      size={18}
+                      color={row.iconColor ?? theme.text}
+                    />
+                  </View>
 
-            {row.toggle ? (
-              <Switch
-                value={Boolean(row.toggleValue)}
-                onValueChange={row.onToggle}
-                trackColor={{ false: '#555', true: Palette.brandGreen }}
-                thumbColor={Palette.white}
-              />
-            ) : (
-              <Ionicons name="chevron-forward" size={19} color={theme.textSecondary} />
-            )}
-          </Pressable>
+                  <View style={{ flex: 1 }}>
+                    <Text style={[styles.rowLabel, { color: theme.text }]}>{row.label}</Text>
+                    {row.value && (
+                      <Text style={[styles.rowValue, { color: theme.textSecondary }]}>
+                        {row.value}
+                      </Text>
+                    )}
+                  </View>
+
+                  {row.toggle ? (
+                    <Switch
+                      value={Boolean(row.toggleValue)}
+                      onValueChange={row.onToggle}
+                      trackColor={{ false: '#555', true: Palette.brandGreen }}
+                      thumbColor={Palette.white}
+                    />
+                  ) : (
+                    <Ionicons name="chevron-forward" size={18} color={theme.textSecondary} />
+                  )}
+                </Pressable>
+              ))}
+            </View>
+          </View>
         ))}
       </ScrollView>
 
@@ -465,13 +547,16 @@ const styles = StyleSheet.create({
     fontSize: 17,
   },
   list: {
-    paddingBottom: 24,
+    paddingHorizontal: Spacing.lg,
+    paddingTop: Spacing.md,
+    paddingBottom: 28,
+    gap: Spacing.lg,
   },
   profileRow: {
     flexDirection: 'row',
     alignItems: 'center',
-    paddingHorizontal: Spacing.xl,
-    paddingVertical: Spacing.xl,
+    padding: Spacing.lg,
+    borderRadius: Radii.xl,
     gap: 14,
   },
   profileName: {
@@ -483,16 +568,38 @@ const styles = StyleSheet.create({
     fontSize: 13,
     marginTop: 2,
   },
+  sectionWrap: {
+    gap: Spacing.sm,
+  },
+  sectionTitle: {
+    fontFamily: FontFamily.bold,
+    fontSize: 12,
+    letterSpacing: 0.8,
+    textTransform: 'uppercase',
+    paddingHorizontal: 4,
+  },
+  sectionCard: {
+    borderRadius: Radii.xl,
+    overflow: 'hidden',
+  },
   row: {
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'space-between',
-    paddingHorizontal: Spacing.xl,
-    paddingVertical: 14,
+    paddingHorizontal: Spacing.md,
+    paddingVertical: 13,
+    gap: Spacing.md,
+  },
+  rowIconBadge: {
+    width: 34,
+    height: 34,
+    borderRadius: Radii.lg,
+    alignItems: 'center',
+    justifyContent: 'center',
   },
   rowLabel: {
     fontFamily: FontFamily.medium,
-    fontSize: 15.5,
+    fontSize: 15,
   },
   rowValue: {
     fontFamily: FontFamily.regular,

@@ -2,9 +2,13 @@ import { Ionicons } from '@expo/vector-icons';
 import * as Haptics from 'expo-haptics';
 import { LinearGradient } from 'expo-linear-gradient';
 import { useRouter } from 'expo-router';
-import React, { useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import {
+  ActivityIndicator,
+  Alert,
+  Animated,
   Dimensions,
+  PanResponder,
   Pressable,
   ScrollView,
   StyleSheet,
@@ -20,14 +24,17 @@ import { SleepTimerSheet } from '@/components/SleepTimerSheet';
 import { SyncedLyricsCard } from '@/components/SyncedLyricsCard';
 import { TrackArtwork } from '@/components/TrackArtwork';
 import { FontFamily, Palette, Radii, Shadows, Spacing } from '@/constants/theme';
+import { audioService } from '@/services/audio/AudioService';
 import { isTrackDownloadable } from '@/services/sources/sourceRegistry';
+import { useDownloadStore } from '@/store/useDownloadStore';
 import { useLibraryStore } from '@/store/useLibraryStore';
 import { usePlayerStore } from '@/store/usePlayerStore';
-import { useAppTheme } from '@/store/useSettingsStore';
+import { useAppTheme, useSettingsStore } from '@/store/useSettingsStore';
 import { buildDynamicPlayerGradient } from '@/utils/colorUtils';
 import { getSourceLabel } from '@/utils/format';
 
 const { width: SCREEN_WIDTH } = Dimensions.get('window');
+const PLAYBACK_RATES = [0.75, 1, 1.25, 1.5, 2];
 
 /**
  * Isolated seek bar wrapper so 250ms audio timer updates only re-render SeekSlider,
@@ -47,6 +54,8 @@ export default function FullPlayerScreen() {
   const theme = useAppTheme();
 
   const currentTrack = usePlayerStore((s) => s.currentTrack);
+  const queue = usePlayerStore((s) => s.queue);
+  const currentIndex = usePlayerStore((s) => s.currentIndex);
   const contextTitle = usePlayerStore((s) => s.contextTitle);
   const isPlaying = usePlayerStore((s) => s.isPlaying);
   const repeatMode = usePlayerStore((s) => s.repeatMode);
@@ -60,10 +69,41 @@ export default function FullPlayerScreen() {
   const tracksById = useLibraryStore((s) => s.tracksById);
   const playlists = useLibraryStore((s) => s.playlists);
   const likedTrackIds = useLibraryStore((s) => s.likedTrackIds);
+  const autoplaySimilar = useSettingsStore((s) => s.settings.autoplaySimilar);
+  const downloads = useDownloadStore((s) => s.downloads);
+  const downloadTrack = useDownloadStore((s) => s.downloadTrack);
+  const pauseDownload = useDownloadStore((s) => s.pauseDownload);
+  const resumeDownload = useDownloadStore((s) => s.resumeDownload);
 
   const [savedInOpen, setSavedInOpen] = useState(false);
   const [timerOpen, setTimerOpen] = useState(false);
   const [infoExpanded, setInfoExpanded] = useState(false);
+  const [playbackRate, setPlaybackRate] = useState(1);
+
+  const [artScale] = useState(() => new Animated.Value(isPlaying ? 1 : 0.92));
+
+  useEffect(() => {
+    Animated.spring(artScale, {
+      toValue: isPlaying ? 1 : 0.92,
+      friction: 7,
+      tension: 65,
+      useNativeDriver: true,
+    }).start();
+  }, [isPlaying, artScale]);
+
+  const dismissPan = useMemo(
+    () =>
+      PanResponder.create({
+        onMoveShouldSetPanResponder: (_, g) =>
+          g.dy > 14 && Math.abs(g.dy) > Math.abs(g.dx) * 1.4,
+        onPanResponderRelease: (_, g) => {
+          if (g.dy > 62) {
+            router.back();
+          }
+        },
+      }),
+    [router]
+  );
 
   const currentArtist = currentTrack?.artist;
   const artistTracksCount = useMemo(() => {
@@ -96,7 +136,39 @@ export default function FullPlayerScreen() {
   );
   const artSize = Math.min(SCREEN_WIDTH - 48, 380);
   const canDownload = isTrackDownloadable(currentTrack);
+  const dlRecord = downloads[currentTrack.id];
+  const isDownloaded = dlRecord?.status === 'completed';
+  const isDownloading = dlRecord?.status === 'downloading';
+  const isPausedDl = dlRecord?.status === 'paused';
   const timerActive = sleepTimerMode !== 'off';
+  const upNextTrack =
+    currentIndex >= 0 && currentIndex + 1 < queue.length ? queue[currentIndex + 1] : null;
+
+  const cyclePlaybackSpeed = () => {
+    Haptics.selectionAsync().catch(() => {});
+    const idx = PLAYBACK_RATES.indexOf(playbackRate);
+    const nextRate = PLAYBACK_RATES[(idx + 1) % PLAYBACK_RATES.length];
+    setPlaybackRate(nextRate);
+    audioService.setPlaybackRate(nextRate).catch(() => {});
+  };
+
+  const handleDirectDownload = async () => {
+    Haptics.selectionAsync().catch(() => {});
+    try {
+      if (isDownloading) {
+        await pauseDownload(currentTrack.id);
+      } else if (isPausedDl) {
+        await resumeDownload(currentTrack);
+      } else if (!isDownloaded) {
+        await downloadTrack(currentTrack);
+      }
+    } catch (err) {
+      Alert.alert(
+        'Download Failed',
+        err instanceof Error ? err.message : 'Unable to download this track.'
+      );
+    }
+  };
 
   return (
     <LinearGradient
@@ -116,38 +188,48 @@ export default function FullPlayerScreen() {
         ]}
         showsVerticalScrollIndicator={false}
       >
-        {/* Top Bar */}
-        <View style={styles.topBar}>
-          <Pressable onPress={() => router.back()} hitSlop={12} accessibilityLabel="Minimize player">
-            <Ionicons name="chevron-down" size={26} color={Palette.white} />
-          </Pressable>
-          <View style={styles.contextWrap}>
-            <Text style={styles.contextLabel} numberOfLines={1}>
-              {contextTitle || currentTrack.album || 'Now Playing'}
-            </Text>
+        <View {...dismissPan.panHandlers}>
+          <View style={styles.dragHandle} />
+
+          {/* Top Bar */}
+          <View style={styles.topBar}>
+            <Pressable onPress={() => router.back()} hitSlop={12} accessibilityLabel="Minimize player">
+              <Ionicons name="chevron-down" size={26} color={Palette.white} />
+            </Pressable>
+            <View style={styles.contextWrap}>
+              <Text style={styles.contextLabel} numberOfLines={1}>
+                {contextTitle || currentTrack.album || 'Now Playing'}
+              </Text>
+            </View>
+            <Pressable
+              onPress={() =>
+                router.push({ pathname: '/track-options', params: { trackId: currentTrack.id } })
+              }
+              hitSlop={12}
+              accessibilityLabel="Track options"
+            >
+              <Ionicons name="ellipsis-horizontal" size={24} color={Palette.white} />
+            </Pressable>
           </View>
-          <Pressable
-            onPress={() =>
-              router.push({ pathname: '/track-options', params: { trackId: currentTrack.id } })
-            }
-            hitSlop={12}
-            accessibilityLabel="Track options"
-          >
-            <Ionicons name="ellipsis-horizontal" size={24} color={Palette.white} />
-          </Pressable>
         </View>
 
-        {/* Artwork */}
-        <View style={[styles.artworkWrap, Shadows.artwork]}>
+        {/* Animated Artwork */}
+        <Animated.View
+          style={[
+            styles.artworkWrap,
+            Shadows.artwork,
+            { transform: [{ scale: artScale }] },
+          ]}
+        >
           <TrackArtwork
             artworkUrl={currentTrack.artworkUrl}
             localArtworkUri={currentTrack.localArtworkUri}
             artworkAsset={currentTrack.artworkAsset}
             dominantColor={currentTrack.dominantColor}
             size={artSize}
-            borderRadius={8}
+            borderRadius={10}
           />
-        </View>
+        </Animated.View>
 
         {/* Track Title + Artist + Saved In (+) button */}
         <View style={styles.titleRow}>
@@ -272,17 +354,67 @@ export default function FullPlayerScreen() {
           </Pressable>
         </View>
 
-        {/* Bottom Utility Bar: Connect left | Share + Queue right */}
+        {/* Bottom Utility Bar: Connect + Speed left | Download + Share + Queue right */}
         <View style={styles.bottomActions}>
-          <Pressable
-            onPress={() => router.push('/devices')}
-            hitSlop={12}
-            accessibilityLabel="Connect to a device"
-          >
-            <Ionicons name="phone-portrait-outline" size={21} color={Palette.white} />
-          </Pressable>
+          <View style={styles.leftUtilityIcons}>
+            <Pressable
+              onPress={() => router.push('/devices')}
+              hitSlop={12}
+              accessibilityLabel="Connect to a device"
+            >
+              <Ionicons name="phone-portrait-outline" size={21} color={Palette.white} />
+            </Pressable>
+
+            <Pressable
+              onPress={cyclePlaybackSpeed}
+              hitSlop={10}
+              style={[
+                styles.speedPill,
+                playbackRate !== 1 && { borderColor: Palette.brandGreen },
+              ]}
+              accessibilityLabel={`Playback speed ${playbackRate}x`}
+            >
+              <Text
+                style={[
+                  styles.speedPillText,
+                  playbackRate !== 1 && { color: Palette.brandGreen },
+                ]}
+              >
+                {playbackRate}x
+              </Text>
+            </Pressable>
+          </View>
 
           <View style={styles.rightUtilityIcons}>
+            {canDownload && (
+              <Pressable
+                onPress={handleDirectDownload}
+                hitSlop={12}
+                accessibilityLabel={
+                  isDownloaded
+                    ? 'Downloaded offline'
+                    : isDownloading
+                      ? 'Downloading track'
+                      : 'Download track'
+                }
+              >
+                {isDownloading ? (
+                  <ActivityIndicator size="small" color={Palette.brandGreen} />
+                ) : (
+                  <Ionicons
+                    name={
+                      isDownloaded
+                        ? 'checkmark-circle'
+                        : isPausedDl
+                          ? 'pause-circle-outline'
+                          : 'arrow-down-circle-outline'
+                    }
+                    size={22}
+                    color={isDownloaded ? Palette.brandGreen : Palette.white}
+                  />
+                )}
+              </Pressable>
+            )}
             <Pressable
               onPress={() =>
                 router.push({ pathname: '/share', params: { trackId: currentTrack.id } })
@@ -301,6 +433,27 @@ export default function FullPlayerScreen() {
             </Pressable>
           </View>
         </View>
+
+        {/* Up Next Strip */}
+        {(upNextTrack || autoplaySimilar) && (
+          <Pressable
+            onPress={() => router.push('/queue')}
+            style={[styles.upNextPill, { backgroundColor: gradient.cardBg }]}
+            accessibilityLabel="Open upcoming queue"
+          >
+            <Ionicons
+              name={upNextTrack ? 'list-outline' : 'infinite'}
+              size={15}
+              color={Palette.brandGreen}
+            />
+            <Text style={styles.upNextText} numberOfLines={1}>
+              {upNextTrack
+                ? `Up Next · ${upNextTrack.title} — ${upNextTrack.artist}`
+                : 'Endless Mix · Similar song plays next'}
+            </Text>
+            <Ionicons name="chevron-forward" size={15} color="rgba(255,255,255,0.65)" />
+          </Pressable>
+        )}
 
         {/* Real-time synced lyrics card powered by LRCLIB */}
         <SyncedLyricsCard
@@ -423,6 +576,14 @@ const styles = StyleSheet.create({
     justifyContent: 'space-between',
     marginBottom: 22,
   },
+  dragHandle: {
+    alignSelf: 'center',
+    width: 38,
+    height: 4,
+    borderRadius: 2,
+    backgroundColor: 'rgba(255,255,255,0.34)',
+    marginBottom: 12,
+  },
   contextWrap: {
     flex: 1,
     alignItems: 'center',
@@ -498,10 +659,43 @@ const styles = StyleSheet.create({
     justifyContent: 'space-between',
     marginTop: 22,
   },
+  leftUtilityIcons: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 14,
+  },
+  speedPill: {
+    paddingHorizontal: 9,
+    paddingVertical: 3,
+    borderRadius: Radii.pill,
+    borderWidth: 1,
+    borderColor: 'rgba(255,255,255,0.3)',
+  },
+  speedPillText: {
+    fontFamily: FontFamily.bold,
+    fontSize: 11.5,
+    color: Palette.white,
+  },
   rightUtilityIcons: {
     flexDirection: 'row',
     alignItems: 'center',
-    gap: 22,
+    gap: 20,
+  },
+  upNextPill: {
+    marginTop: 14,
+    marginBottom: 14,
+    paddingHorizontal: 14,
+    paddingVertical: 10,
+    borderRadius: Radii.lg,
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 8,
+  },
+  upNextText: {
+    flex: 1,
+    fontFamily: FontFamily.medium,
+    fontSize: 12.5,
+    color: 'rgba(255,255,255,0.88)',
   },
   aboutCard: {
     marginTop: 22,

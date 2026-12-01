@@ -10,10 +10,12 @@ import {
   View,
 } from 'react-native';
 
+import { PlayingEqualizer } from '@/components/PlayingEqualizer';
 import { TrackArtwork } from '@/components/TrackArtwork';
 import { FontFamily, Palette, Radii, Spacing } from '@/constants/theme';
 import { isTrackDownloadable } from '@/services/sources/sourceRegistry';
 import { useDownloadStore } from '@/store/useDownloadStore';
+import { usePlayerStore } from '@/store/usePlayerStore';
 import { useAppTheme } from '@/store/useSettingsStore';
 import type { DownloadRecord, Track } from '@/types/music';
 import { formatDuration, getSourceLabel } from '@/utils/format';
@@ -44,6 +46,7 @@ export const SongTile = React.memo(function SongTile({
   onDownloadPress,
 }: SongTileProps) {
   const theme = useAppTheme();
+  const isRowPlaying = usePlayerStore((s) => isActive && s.isPlaying);
   const storeDownloadRecord = useDownloadStore((s) => s.downloads[track.id]);
   const downloadTrack = useDownloadStore((s) => s.downloadTrack);
   const pauseDownload = useDownloadStore((s) => s.pauseDownload);
@@ -112,15 +115,18 @@ export const SongTile = React.memo(function SongTile({
       )}
 
       <View style={styles.meta}>
-        <Text
-          numberOfLines={1}
-          style={[
-            styles.title,
-            { color: isActive ? Palette.brandGreen : theme.text },
-          ]}
-        >
-          {track.title}
-        </Text>
+        <View style={styles.titleRow}>
+          {isActive && <PlayingEqualizer active isPlaying={isRowPlaying} />}
+          <Text
+            numberOfLines={1}
+            style={[
+              styles.title,
+              { color: isActive ? Palette.brandGreen : theme.text, flexShrink: 1 },
+            ]}
+          >
+            {track.title}
+          </Text>
+        </View>
 
         <View style={styles.subtitleRow}>
           {isDownloaded && (
@@ -233,6 +239,11 @@ const styles = StyleSheet.create({
     flex: 1,
     justifyContent: 'center',
     gap: 3,
+  },
+  titleRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 6,
   },
   title: {
     fontFamily: FontFamily.semiBold,

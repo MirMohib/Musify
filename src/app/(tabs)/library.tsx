@@ -15,6 +15,7 @@ import {
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { BottomSheetModal } from '@/components/BottomSheetModal';
+import { PlaylistCollageArtwork } from '@/components/PlaylistCollageArtwork';
 import { PlaylistFormModal } from '@/components/PlaylistModal';
 import { ProfileAvatar } from '@/components/ProfileAvatar';
 import { SongTile } from '@/components/SongTile';
@@ -24,7 +25,8 @@ import { useDownloadStore } from '@/store/useDownloadStore';
 import { useLibraryStore } from '@/store/useLibraryStore';
 import { usePlayerStore } from '@/store/usePlayerStore';
 import { useAppTheme, useSettingsStore } from '@/store/useSettingsStore';
-import type { Playlist } from '@/types/music';
+import type { Playlist, Track } from '@/types/music';
+import { formatBytes } from '@/utils/format';
 
 type FilterChip = 'all' | 'playlists' | 'artists' | 'albums' | 'device' | 'downloads';
 
@@ -45,6 +47,8 @@ export default function LibraryScreen() {
   const rescanDeviceMusic = useLibraryStore((s) => s.rescanDeviceMusic);
 
   const downloads = useDownloadStore((s) => s.downloads);
+  const totalBytesUsed = useDownloadStore((s) => s.totalBytesUsed);
+  const maxDownloadStorageMb = useSettingsStore((s) => s.settings.maxDownloadStorageMb);
   const currentTrack = usePlayerStore((s) => s.currentTrack);
   const playTrack = usePlayerStore((s) => s.playTrack);
 
@@ -174,7 +178,9 @@ export default function LibraryScreen() {
   };
 
   const renderPlaylistItem = (pl: Playlist) => {
-    const firstTrack = pl.trackIds[0] ? tracksById[pl.trackIds[0]] : undefined;
+    const playlistTracks = pl.trackIds
+      .map((id) => tracksById[id])
+      .filter((t): t is Track => Boolean(t));
     if (gridView) {
       return (
         <Pressable
@@ -182,12 +188,11 @@ export default function LibraryScreen() {
           onPress={() => router.push(`/playlist/${encodeURIComponent(pl.id)}`)}
           style={styles.gridItem}
         >
-          <TrackArtwork
-            artworkUrl={pl.artworkUrl ?? firstTrack?.artworkUrl}
-            localArtworkUri={firstTrack?.localArtworkUri}
-            dominantColor={firstTrack?.dominantColor}
+          <PlaylistCollageArtwork
+            tracks={playlistTracks}
+            fallbackArtworkUrl={pl.artworkUrl}
             size={106}
-            borderRadius={4}
+            borderRadius={6}
           />
           <Text style={[styles.gridTitle, { color: theme.text }]} numberOfLines={1}>
             {pl.name}
@@ -205,12 +210,11 @@ export default function LibraryScreen() {
         onPress={() => router.push(`/playlist/${encodeURIComponent(pl.id)}`)}
         style={styles.libraryRow}
       >
-        <TrackArtwork
-          artworkUrl={pl.artworkUrl ?? firstTrack?.artworkUrl}
-          localArtworkUri={firstTrack?.localArtworkUri}
-          dominantColor={firstTrack?.dominantColor}
+        <PlaylistCollageArtwork
+          tracks={playlistTracks}
+          fallbackArtworkUrl={pl.artworkUrl}
           size={62}
-          borderRadius={4}
+          borderRadius={6}
         />
         <View style={styles.rowMeta}>
           <Text style={[styles.rowTitle, { color: theme.text }]} numberOfLines={1}>
@@ -402,7 +406,7 @@ export default function LibraryScreen() {
                   <View style={styles.rowMeta}>
                     <Text style={[styles.rowTitle, { color: theme.text }]}>Downloads</Text>
                     <Text style={[styles.rowSub, { color: theme.textSecondary }]}>
-                      Offline · {downloadedTracks.length} {downloadedTracks.length === 1 ? 'track' : 'tracks'}
+                      Offline · {downloadedTracks.length} {downloadedTracks.length === 1 ? 'track' : 'tracks'} · {formatBytes(totalBytesUsed)}
                     </Text>
                   </View>
                 </Pressable>
@@ -485,11 +489,32 @@ export default function LibraryScreen() {
               onPress={() => router.push('/downloads')}
               style={[styles.manageStorageBanner, { backgroundColor: theme.surfaceElevated }]}
             >
-              <Ionicons name="cloud-done-outline" size={18} color={Palette.brandGreen} />
-              <Text style={[styles.manageStorageText, { color: theme.text }]}>
-                Open Download Manager &amp; Storage Settings
-              </Text>
-              <Ionicons name="chevron-forward" size={18} color={theme.textSecondary} />
+              <View style={styles.storageHeaderRow}>
+                <Ionicons name="cloud-done-outline" size={18} color={Palette.brandGreen} />
+                <Text style={[styles.manageStorageText, { color: theme.text }]}>
+                  Offline Storage · {formatBytes(totalBytesUsed)} / {maxDownloadStorageMb} MB
+                </Text>
+                <Ionicons name="chevron-forward" size={18} color={theme.textSecondary} />
+              </View>
+              <View style={[styles.storageTrack, { backgroundColor: theme.border }]}>
+                <View
+                  style={[
+                    styles.storageFill,
+                    {
+                      width: `${Math.min(
+                        100,
+                        Math.max(
+                          totalBytesUsed > 0 ? 4 : 0,
+                          Math.round(
+                            (totalBytesUsed / (Math.max(1, maxDownloadStorageMb) * 1024 * 1024)) *
+                              100
+                          )
+                        )
+                      )}%`,
+                    },
+                  ]}
+                />
+              </View>
             </Pressable>
 
             {downloadedTracks.length === 0 ? (
@@ -845,14 +870,27 @@ const styles = StyleSheet.create({
     fontSize: 13,
   },
   manageStorageBanner: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 10,
     marginHorizontal: Spacing.lg,
     marginVertical: Spacing.sm,
     paddingHorizontal: Spacing.md,
     paddingVertical: 12,
     borderRadius: Radii.md,
+    gap: 8,
+  },
+  storageHeaderRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 10,
+  },
+  storageTrack: {
+    height: 5,
+    borderRadius: 3,
+    overflow: 'hidden',
+  },
+  storageFill: {
+    height: '100%',
+    backgroundColor: Palette.brandGreen,
+    borderRadius: 3,
   },
   manageStorageText: {
     flex: 1,

@@ -13,6 +13,7 @@ import {
 } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
+import { PlayingEqualizer } from '@/components/PlayingEqualizer';
 import { PlaylistCard } from '@/components/PlaylistCard';
 import { ProfileAvatar } from '@/components/ProfileAvatar';
 import { HomeFeedSkeleton } from '@/components/SkeletonLoader';
@@ -24,6 +25,8 @@ import { useLibraryStore } from '@/store/useLibraryStore';
 import { usePlayerStore } from '@/store/usePlayerStore';
 import { useAppTheme, useSettingsStore } from '@/store/useSettingsStore';
 import type { Track } from '@/types/music';
+import { buildDynamicPlayerGradient } from '@/utils/colorUtils';
+import { hexWithAlpha } from '@/utils/format';
 
 type HomeFilter = 'all' | 'music' | 'offline';
 
@@ -32,6 +35,13 @@ const HOME_FILTERS: { id: HomeFilter; label: string }[] = [
   { id: 'music', label: 'Music' },
   { id: 'offline', label: 'Offline' },
 ];
+
+function getGreeting(): string {
+  const hour = new Date().getHours();
+  if (hour < 12) return 'Good morning';
+  if (hour < 17) return 'Good afternoon';
+  return 'Good evening';
+}
 
 interface QuickTileItem {
   key: string;
@@ -43,6 +53,7 @@ interface QuickTileItem {
   iconName?: keyof typeof Ionicons.glyphMap;
   iconBg?: string;
   isLiked?: boolean;
+  isActive?: boolean;
   onPress: () => void;
 }
 
@@ -50,6 +61,7 @@ export default function HomeScreen() {
   const router = useRouter();
   const insets = useSafeAreaInsets();
   const theme = useAppTheme();
+  const profile = useSettingsStore((s) => s.profile);
   const offlineOnly = useSettingsStore((s) => s.settings.offlineOnly);
   const explicitContent = useSettingsStore((s) => s.settings.explicitContent);
   const openProfileDrawer = useSettingsStore((s) => s.openProfileDrawer);
@@ -66,6 +78,8 @@ export default function HomeScreen() {
   const rescanDeviceMusic = useLibraryStore((s) => s.rescanDeviceMusic);
 
   const downloads = useDownloadStore((s) => s.downloads);
+  const currentTrack = usePlayerStore((s) => s.currentTrack);
+  const isPlaying = usePlayerStore((s) => s.isPlaying);
   const playTrack = usePlayerStore((s) => s.playTrack);
 
   const [activeFilter, setActiveFilter] = useState<HomeFilter>(
@@ -202,12 +216,13 @@ export default function HomeScreen() {
         dominantColor: t.dominantColor,
         iconName: 'musical-note',
         iconBg: theme.surfaceElevated,
+        isActive: currentTrack?.id === t.id,
         onPress: () => playTrack(t, recentTracks, 'Jump back in'),
       });
     }
 
     return items.slice(0, 8);
-  }, [playlists, tracksById, recentTracks, theme.surfaceElevated, router, playTrack]);
+  }, [playlists, tracksById, recentTracks, theme.surfaceElevated, router, playTrack, currentTrack?.id]);
 
   // Unique featured artists from live & local catalog
   const featuredArtists = useMemo(() => {
@@ -326,13 +341,17 @@ export default function HomeScreen() {
   const showMusic = effectiveFilter === 'all' || effectiveFilter === 'music';
   const showOffline = effectiveFilter === 'all' || effectiveFilter === 'offline';
 
+  const ambientColor =
+    currentTrack?.dominantColor || recentTracks[0]?.dominantColor || Palette.brandGreen;
+  const ambientTop = hexWithAlpha(
+    buildDynamicPlayerGradient(ambientColor, theme.surfaceElevated, theme.backgroundHome).top,
+    0.72
+  );
+
   return (
     <ScrollView
       style={[styles.root, { backgroundColor: theme.backgroundHome }]}
-      contentContainerStyle={{
-        paddingTop: insets.top + 10,
-        paddingBottom: 28,
-      }}
+      contentContainerStyle={{ paddingBottom: 28 }}
       refreshControl={
         <RefreshControl
           refreshing={isLoadingFeed || isScanningDevice}
@@ -342,86 +361,143 @@ export default function HomeScreen() {
       }
       showsVerticalScrollIndicator={false}
     >
-      {/* Top Bar: Profile Avatar + Filter Pills (matching Spotify Home) */}
-      <View style={styles.topBar}>
-        <ProfileAvatar size={34} onPress={openProfileDrawer} />
-
-        <ScrollView
-          horizontal
-          showsHorizontalScrollIndicator={false}
-          contentContainerStyle={styles.filterPillsRow}
-        >
-          {HOME_FILTERS.map((f) => {
-            const active = effectiveFilter === f.id;
-            return (
-              <Pressable
-                key={f.id}
-                onPress={() => setActiveFilter(f.id)}
-                style={[
-                  styles.filterPill,
-                  {
-                    backgroundColor: active ? Palette.brandGreen : theme.surfaceElevated,
-                  },
-                ]}
-              >
-                <Text
-                  style={[
-                    styles.filterPillText,
-                    { color: active ? '#121212' : theme.text },
-                  ]}
-                >
-                  {f.label}
-                </Text>
-              </Pressable>
-            );
-          })}
-        </ScrollView>
-      </View>
-
-      {/* 2x4 Compact Quick Access Grid */}
-      <View style={styles.quickGrid}>
-        {quickTiles.map((tile) => (
+      <LinearGradient
+        colors={[ambientTop, theme.backgroundHome]}
+        locations={[0, 1]}
+        style={{ paddingTop: insets.top + 14, paddingBottom: Spacing.sm }}
+      >
+        {/* Top Greeting & Quick Shortcuts Bar */}
+        <View style={styles.greetingBar}>
           <Pressable
-            key={tile.key}
-            onPress={tile.onPress}
-            style={({ pressed }) => [
-              styles.quickTile,
-              { backgroundColor: theme.surfaceElevated },
-              pressed && { opacity: 0.78 },
-            ]}
+            onPress={openProfileDrawer}
+            style={styles.greetingLeft}
+            accessibilityLabel="Open profile menu"
           >
-            {tile.isLiked ? (
-              <LinearGradient
-                colors={[Palette.likedGradientStart, Palette.likedGradientEnd]}
-                start={{ x: 0, y: 0 }}
-                end={{ x: 1, y: 1 }}
-                style={styles.quickThumb}
-              >
-                <Ionicons name="heart" size={20} color="#FFFFFF" />
-              </LinearGradient>
-            ) : tile.artworkUrl || tile.localArtworkUri || tile.artworkAsset ? (
-              <TrackArtwork
-                artworkUrl={tile.artworkUrl}
-                localArtworkUri={tile.localArtworkUri}
-                artworkAsset={tile.artworkAsset}
-                dominantColor={tile.dominantColor}
-                size={54}
-                borderRadius={0}
-              />
-            ) : (
-              <View style={[styles.quickThumb, { backgroundColor: tile.iconBg ?? theme.surface }]}>
-                <Ionicons name={tile.iconName ?? 'musical-notes'} size={20} color="#FFFFFF" />
-              </View>
-            )}
-
-            <View style={styles.quickTitleWrap}>
-              <Text style={[styles.quickTitle, { color: theme.text }]} numberOfLines={2}>
-                {tile.title}
+            <ProfileAvatar size={36} onPress={openProfileDrawer} />
+            <View style={{ flex: 1 }}>
+              <Text style={[styles.greetingTitle, { color: theme.text }]} numberOfLines={1}>
+                {getGreeting()}
+                {profile.isGuest ? '' : `, ${profile.name}`}
               </Text>
             </View>
           </Pressable>
-        ))}
-      </View>
+
+          <View style={styles.quickActionsRow}>
+            <Pressable
+              onPress={() => router.push('/recents' as never)}
+              hitSlop={8}
+              style={[styles.quickActionBtn, { backgroundColor: theme.surfaceElevated }]}
+              accessibilityLabel="Recently played"
+            >
+              <Ionicons name="time-outline" size={19} color={theme.text} />
+            </Pressable>
+            <Pressable
+              onPress={() => router.push('/stats' as never)}
+              hitSlop={8}
+              style={[styles.quickActionBtn, { backgroundColor: theme.surfaceElevated }]}
+              accessibilityLabel="Listening recap"
+            >
+              <Ionicons name="stats-chart-outline" size={19} color={theme.text} />
+            </Pressable>
+            <Pressable
+              onPress={() => router.push('/settings')}
+              hitSlop={8}
+              style={[styles.quickActionBtn, { backgroundColor: theme.surfaceElevated }]}
+              accessibilityLabel="Open settings"
+            >
+              <Ionicons name="settings-outline" size={19} color={theme.text} />
+            </Pressable>
+          </View>
+        </View>
+
+        {/* Filter Pills */}
+        <View style={styles.topBar}>
+          <ScrollView
+            horizontal
+            showsHorizontalScrollIndicator={false}
+            contentContainerStyle={styles.filterPillsRow}
+          >
+            {HOME_FILTERS.map((f) => {
+              const active = effectiveFilter === f.id;
+              return (
+                <Pressable
+                  key={f.id}
+                  onPress={() => setActiveFilter(f.id)}
+                  style={[
+                    styles.filterPill,
+                    {
+                      backgroundColor: active ? Palette.brandGreen : theme.surfaceElevated,
+                    },
+                  ]}
+                >
+                  <Text
+                    style={[
+                      styles.filterPillText,
+                      { color: active ? '#121212' : theme.text },
+                    ]}
+                  >
+                    {f.label}
+                  </Text>
+                </Pressable>
+              );
+            })}
+          </ScrollView>
+        </View>
+
+        {/* 2x4 Compact Quick Access Grid */}
+        <View style={styles.quickGrid}>
+          {quickTiles.map((tile) => (
+            <Pressable
+              key={tile.key}
+              onPress={tile.onPress}
+              style={({ pressed }) => [
+                styles.quickTile,
+                { backgroundColor: theme.surfaceElevated },
+                pressed && { opacity: 0.78 },
+              ]}
+            >
+              {tile.isLiked ? (
+                <LinearGradient
+                  colors={[Palette.likedGradientStart, Palette.likedGradientEnd]}
+                  start={{ x: 0, y: 0 }}
+                  end={{ x: 1, y: 1 }}
+                  style={styles.quickThumb}
+                >
+                  <Ionicons name="heart" size={20} color="#FFFFFF" />
+                </LinearGradient>
+              ) : tile.artworkUrl || tile.localArtworkUri || tile.artworkAsset ? (
+                <TrackArtwork
+                  artworkUrl={tile.artworkUrl}
+                  localArtworkUri={tile.localArtworkUri}
+                  artworkAsset={tile.artworkAsset}
+                  dominantColor={tile.dominantColor}
+                  size={54}
+                  borderRadius={0}
+                />
+              ) : (
+                <View style={[styles.quickThumb, { backgroundColor: tile.iconBg ?? theme.surface }]}>
+                  <Ionicons name={tile.iconName ?? 'musical-notes'} size={20} color="#FFFFFF" />
+                </View>
+              )}
+
+              <View style={styles.quickTitleWrap}>
+                <View style={styles.quickTitleRow}>
+                  {tile.isActive && <PlayingEqualizer active isPlaying={isPlaying} />}
+                  <Text
+                    style={[
+                      styles.quickTitle,
+                      { color: tile.isActive ? Palette.brandGreen : theme.text, flexShrink: 1 },
+                    ]}
+                    numberOfLines={2}
+                  >
+                    {tile.title}
+                  </Text>
+                </View>
+              </View>
+            </Pressable>
+          ))}
+        </View>
+      </LinearGradient>
 
       {/* Loading skeleton while initial remote feed fetches */}
       {!offlineOnly && showMusic && isLoadingFeed && discoveryFeed.allTracks.length === 0 && (
@@ -490,6 +566,37 @@ const styles = StyleSheet.create({
   root: {
     flex: 1,
   },
+  greetingBar: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    paddingHorizontal: Spacing.lg,
+    marginBottom: Spacing.md,
+    gap: 10,
+  },
+  greetingLeft: {
+    flex: 1,
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 10,
+  },
+  greetingTitle: {
+    fontFamily: FontFamily.bold,
+    fontSize: 20,
+    letterSpacing: -0.4,
+  },
+  quickActionsRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 8,
+  },
+  quickActionBtn: {
+    width: 34,
+    height: 34,
+    borderRadius: 17,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
   topBar: {
     flexDirection: 'row',
     alignItems: 'center',
@@ -536,6 +643,11 @@ const styles = StyleSheet.create({
     flex: 1,
     paddingHorizontal: 10,
     justifyContent: 'center',
+  },
+  quickTitleRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 5,
   },
   quickTitle: {
     fontFamily: FontFamily.bold,

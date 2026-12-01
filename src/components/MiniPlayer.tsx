@@ -1,13 +1,13 @@
 import { Ionicons } from '@expo/vector-icons';
 import * as Haptics from 'expo-haptics';
 import { useRouter } from 'expo-router';
-import React, { useState } from 'react';
-import { Pressable, StyleSheet, Text, View } from 'react-native';
+import React, { useMemo, useRef, useState } from 'react';
+import { Animated, PanResponder, Pressable, StyleSheet, Text, View } from 'react-native';
 
 import { ArtworkColorSampler } from '@/components/ArtworkColorSampler';
 import { AddToPlaylistModal } from '@/components/PlaylistModal';
 import { TrackArtwork } from '@/components/TrackArtwork';
-import { FontFamily, Layout, Palette, Radii, Spacing } from '@/constants/theme';
+import { FontFamily, Layout, Palette, Radii, Shadows, Spacing } from '@/constants/theme';
 import { useLibraryStore } from '@/store/useLibraryStore';
 import { usePlayerStore } from '@/store/usePlayerStore';
 import { useAppTheme } from '@/store/useSettingsStore';
@@ -38,11 +38,47 @@ export const MiniPlayer = React.memo(function MiniPlayer() {
   const currentTrack = usePlayerStore((s) => s.currentTrack);
   const isPlaying = usePlayerStore((s) => s.isPlaying);
   const togglePlayPause = usePlayerStore((s) => s.togglePlayPause);
+  const next = usePlayerStore((s) => s.next);
 
   const likedTrackIds = useLibraryStore((s) => s.likedTrackIds);
   const playlists = useLibraryStore((s) => s.playlists);
 
   const [savedInOpen, setSavedInOpen] = useState(false);
+  const swipeX = useRef(new Animated.Value(0)).current;
+
+  const panResponder = useMemo(
+    () =>
+      PanResponder.create({
+        onMoveShouldSetPanResponder: (_, gesture) =>
+          Math.abs(gesture.dx) > 16 && Math.abs(gesture.dx) > Math.abs(gesture.dy) * 1.4,
+        onPanResponderMove: (_, gesture) => {
+          const clamped = Math.max(-56, Math.min(56, gesture.dx * 0.65));
+          swipeX.setValue(clamped);
+        },
+        onPanResponderRelease: (_, gesture) => {
+          if (gesture.dx < -44) {
+            Haptics.selectionAsync().catch(() => {});
+            usePlayerStore.getState().next().catch(() => {});
+          } else if (gesture.dx > 44) {
+            Haptics.selectionAsync().catch(() => {});
+            usePlayerStore.getState().previous().catch(() => {});
+          }
+          Animated.spring(swipeX, {
+            toValue: 0,
+            useNativeDriver: true,
+            friction: 7,
+          }).start();
+        },
+        onPanResponderTerminate: () => {
+          Animated.spring(swipeX, {
+            toValue: 0,
+            useNativeDriver: true,
+            friction: 7,
+          }).start();
+        },
+      }),
+    [swipeX]
+  );
 
   if (!currentTrack) return null;
 
@@ -64,83 +100,96 @@ export const MiniPlayer = React.memo(function MiniPlayer() {
   return (
     <>
       <ArtworkColorSampler track={currentTrack} />
-      <Pressable
-        onPress={() => router.push('/player')}
-        style={[styles.container, { backgroundColor: bgTint }]}
-        accessibilityRole="button"
-        accessibilityLabel={`Now playing ${currentTrack.title} by ${currentTrack.artist}. Tap to expand player.`}
+      <Animated.View
+        {...panResponder.panHandlers}
+        style={[
+          styles.container,
+          Shadows.card,
+          {
+            backgroundColor: bgTint,
+            transform: [{ translateX: swipeX }],
+          },
+        ]}
       >
-        <View style={styles.contentRow}>
-          <TrackArtwork
-            artworkUrl={currentTrack.artworkUrl}
-            localArtworkUri={currentTrack.localArtworkUri}
-            artworkAsset={currentTrack.artworkAsset}
-            dominantColor={currentTrack.dominantColor}
-            size={40}
-            borderRadius={4}
-            style={styles.artwork}
-          />
+        <Pressable
+          onPress={() => router.push('/player')}
+          style={styles.pressableFill}
+          accessibilityRole="button"
+          accessibilityLabel={`Now playing ${currentTrack.title} by ${currentTrack.artist}. Tap to expand player.`}
+        >
+          <View style={styles.contentRow}>
+            <TrackArtwork
+              artworkUrl={currentTrack.artworkUrl}
+              localArtworkUri={currentTrack.localArtworkUri}
+              artworkAsset={currentTrack.artworkAsset}
+              dominantColor={currentTrack.dominantColor}
+              size={40}
+              borderRadius={6}
+              style={styles.artwork}
+            />
 
-          <View style={styles.meta}>
-            <Text numberOfLines={1} style={styles.title}>
-              {currentTrack.title}
-            </Text>
-            <Text numberOfLines={1} style={styles.artist}>
-              {currentTrack.artist}
-            </Text>
+            <View style={styles.meta}>
+              <Text numberOfLines={1} style={styles.title}>
+                {currentTrack.title}
+              </Text>
+              <Text numberOfLines={1} style={styles.artist}>
+                {currentTrack.artist}
+              </Text>
+            </View>
+
+            <View style={styles.controls}>
+              <Pressable
+                onPress={(e) => {
+                  e.stopPropagation();
+                  Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light).catch(() => {});
+                  setSavedInOpen(true);
+                }}
+                hitSlop={10}
+                style={styles.iconBtn}
+                accessibilityLabel={isSaved ? 'Manage saved playlists' : 'Save to library or playlist'}
+              >
+                <Ionicons
+                  name={isSaved ? 'checkmark-circle' : 'add-circle-outline'}
+                  size={21}
+                  color={isSaved ? Palette.brandGreen : Palette.white}
+                />
+              </Pressable>
+
+              <Pressable
+                onPress={(e) => {
+                  e.stopPropagation();
+                  Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light).catch(() => {});
+                  togglePlayPause();
+                }}
+                hitSlop={10}
+                style={styles.iconBtn}
+                accessibilityLabel={isPlaying ? 'Pause' : 'Play'}
+              >
+                <Ionicons
+                  name={isPlaying ? 'pause' : 'play'}
+                  size={22}
+                  color={Palette.white}
+                />
+              </Pressable>
+
+              <Pressable
+                onPress={(e) => {
+                  e.stopPropagation();
+                  Haptics.selectionAsync().catch(() => {});
+                  next().catch(() => {});
+                }}
+                hitSlop={10}
+                style={styles.iconBtn}
+                accessibilityLabel="Next track"
+              >
+                <Ionicons name="play-skip-forward" size={19} color={Palette.white} />
+              </Pressable>
+            </View>
           </View>
 
-          <View style={styles.controls}>
-            <Pressable
-              onPress={(e) => {
-                e.stopPropagation();
-                router.push('/devices');
-              }}
-              hitSlop={10}
-              style={styles.iconBtn}
-              accessibilityLabel="Connect to a device"
-            >
-              <Ionicons name="phone-portrait-outline" size={20} color={Palette.white} />
-            </Pressable>
-
-            <Pressable
-              onPress={(e) => {
-                e.stopPropagation();
-                Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light).catch(() => {});
-                setSavedInOpen(true);
-              }}
-              hitSlop={10}
-              style={styles.iconBtn}
-              accessibilityLabel={isSaved ? 'Manage saved playlists' : 'Save to library or playlist'}
-            >
-              <Ionicons
-                name={isSaved ? 'checkmark-circle' : 'add-circle-outline'}
-                size={22}
-                color={isSaved ? Palette.brandGreen : Palette.white}
-              />
-            </Pressable>
-
-            <Pressable
-              onPress={(e) => {
-                e.stopPropagation();
-                Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light).catch(() => {});
-                togglePlayPause();
-              }}
-              hitSlop={10}
-              style={styles.iconBtn}
-              accessibilityLabel={isPlaying ? 'Pause' : 'Play'}
-            >
-              <Ionicons
-                name={isPlaying ? 'pause' : 'play'}
-                size={23}
-                color={Palette.white}
-              />
-            </Pressable>
-          </View>
-        </View>
-
-        <MiniPlayerProgress />
-      </Pressable>
+          <MiniPlayerProgress />
+        </Pressable>
+      </Animated.View>
 
       <AddToPlaylistModal
         visible={savedInOpen}
@@ -153,11 +202,16 @@ export const MiniPlayer = React.memo(function MiniPlayer() {
 
 const styles = StyleSheet.create({
   container: {
-    height: Layout.miniPlayerHeight,
-    marginHorizontal: Spacing.sm,
-    marginBottom: 4,
-    borderRadius: Radii.lg,
+    height: Layout.miniPlayerHeight + 2,
+    marginHorizontal: Spacing.md,
+    marginBottom: 6,
+    borderRadius: Radii.xl,
+    borderWidth: 1,
+    borderColor: 'rgba(255,255,255,0.12)',
     overflow: 'hidden',
+  },
+  pressableFill: {
+    flex: 1,
     justifyContent: 'space-between',
   },
   contentRow: {
