@@ -17,12 +17,22 @@ import { DockedMiniPlayerFooter } from '@/components/DockedMiniPlayerFooter';
 import { SongTile } from '@/components/SongTile';
 import { TrackArtwork } from '@/components/TrackArtwork';
 import { FontFamily, Palette, Radii, Shadows, Spacing } from '@/constants/theme';
+import { isMeaningfulAlbumName } from '@/services/recommendations/listeningRecommendations';
 import { filterVisibleTracks, isTrackDownloadable, searchAllSources } from '@/services/sources/sourceRegistry';
 import { useDownloadStore } from '@/store/useDownloadStore';
 import { useLibraryStore } from '@/store/useLibraryStore';
 import { usePlayerStore } from '@/store/usePlayerStore';
 import { useAppTheme, useSettingsStore } from '@/store/useSettingsStore';
 import type { Track } from '@/types/music';
+
+function safeDecodeParam(value?: string): string {
+  if (!value) return '';
+  try {
+    return decodeURIComponent(value);
+  } catch {
+    return value;
+  }
+}
 
 export default function AlbumScreen() {
   const { id, title: paramTitle, artist: paramArtist } = useLocalSearchParams<{
@@ -36,9 +46,9 @@ export default function AlbumScreen() {
   const offlineOnly = useSettingsStore((s) => s.settings.offlineOnly);
   const explicitContent = useSettingsStore((s) => s.settings.explicitContent);
 
-  const decodedId = id ? decodeURIComponent(id) : '';
-  const decodedTitle = paramTitle ? decodeURIComponent(paramTitle) : '';
-  const decodedArtist = paramArtist ? decodeURIComponent(paramArtist) : '';
+  const decodedId = safeDecodeParam(id);
+  const decodedTitle = safeDecodeParam(paramTitle);
+  const decodedArtist = safeDecodeParam(paramArtist);
 
   const tracksById = useLibraryStore((s) => s.tracksById);
   const hiddenTrackIds = useLibraryStore((s) => s.hiddenTrackIds);
@@ -57,27 +67,37 @@ export default function AlbumScreen() {
   const [remoteTracks, setRemoteTracks] = useState<Track[]>([]);
   const [resolvedKey, setResolvedKey] = useState<string | null>(null);
 
+  const isCollection = decodedId.startsWith('collection:');
+
   const storedMatches = useMemo(() => {
     const all = Object.values(tracksById);
     return filterVisibleTracks(
-      all.filter(
-        (t) =>
+      all.filter((t) => {
+        if (isCollection && decodedArtist) {
+          return t.artist.toLowerCase() === decodedArtist.toLowerCase();
+        }
+        return (
           t.albumId === decodedId ||
           (decodedTitle && t.album?.toLowerCase() === decodedTitle.toLowerCase()) ||
           t.album === decodedId
-      ),
+        );
+      }),
       { explicitContent, hiddenTrackIds }
     );
-  }, [tracksById, decodedId, decodedTitle, explicitContent, hiddenTrackIds]);
+  }, [tracksById, isCollection, decodedId, decodedTitle, decodedArtist, explicitContent, hiddenTrackIds]);
 
-  const queryTerm = decodedTitle || decodedArtist;
-  const shouldFetch = storedMatches.length === 0 && !offlineOnly && Boolean(queryTerm);
-  const loading = shouldFetch && resolvedKey !== decodedId;
+  const queryTerm = isCollection && decodedArtist ? decodedArtist : decodedTitle || decodedArtist;
+  const shouldFetch = storedMatches.length < 6 && !offlineOnly && Boolean(queryTerm);
+  const loading = shouldFetch && resolvedKey !== decodedId && storedMatches.length === 0;
 
   useEffect(() => {
     if (!shouldFetch || !queryTerm) return;
     let cancelled = false;
-    searchAllSources(queryTerm, false, 'all', { explicitContent, hiddenTrackIds })
+    searchAllSources(queryTerm, false, 'all', {
+      explicitContent,
+      hiddenTrackIds,
+      excludeSourceIds: ['radio'],
+    })
       .then((out) => {
         if (!cancelled && out.tracks.length > 0) {
           registerTracks(out.tracks);
@@ -92,10 +112,22 @@ export default function AlbumScreen() {
     };
   }, [shouldFetch, queryTerm, decodedId, explicitContent, hiddenTrackIds, registerTracks]);
 
-  const tracks = storedMatches.length > 0 ? storedMatches : remoteTracks;
+  const tracks = useMemo(() => {
+    const seen = new Set<string>();
+    const combined: Track[] = [];
+    for (const t of [...storedMatches, ...remoteTracks]) {
+      if (seen.has(t.id)) continue;
+      seen.add(t.id);
+      combined.push(t);
+    }
+    return combined;
+  }, [storedMatches, remoteTracks]);
   const firstTrack = tracks[0];
-  const albumTitle = firstTrack?.album || decodedTitle || 'Collection';
-  const artistName = firstTrack?.artist || decodedArtist || 'Various Artists';
+  const albumTitle =
+    decodedTitle ||
+    (isMeaningfulAlbumName(firstTrack?.album) ? firstTrack?.album : undefined) ||
+    'Collection';
+  const artistName = decodedArtist || firstTrack?.artist || 'Various Artists';
   const artistId = firstTrack?.artistId || artistName;
   const dominantColor = firstTrack?.dominantColor || theme.surfaceElevated;
 

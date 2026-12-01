@@ -5,7 +5,15 @@ import {
   scanDeviceAudio,
 } from '@/services/sources/localSource';
 import {
+  buildListeningSeeds,
+  buildRelatedAlbums,
+  fetchRelatedListeningFeed,
+  rankRelatedTracks,
+  type RelatedListeningFeed,
+} from '@/services/recommendations/listeningRecommendations';
+import {
   fetchDiscoveryFeed,
+  filterVisibleTracks,
   type DiscoveryFeed,
 } from '@/services/sources/sourceRegistry';
 import {
@@ -43,6 +51,7 @@ interface LibraryState {
   playCountsByTrackId: Record<string, number>;
   followedArtists: string[];
   discoveryFeed: DiscoveryFeed;
+  relatedFeed: RelatedListeningFeed;
   isLoadingFeed: boolean;
   isScanningDevice: boolean;
   deviceScanMessage: string | null;
@@ -73,7 +82,11 @@ interface LibraryState {
   addRecentSearch: (item: Omit<RecentSearchItem, 'searchedAt'>) => Promise<void>;
   clearRecentSearches: () => Promise<void>;
   refreshDiscovery: () => Promise<void>;
+  refreshRelatedRecommendations: () => Promise<void>;
 }
+
+const RELATED_REFRESH_COOLDOWN_MS = 20000;
+let lastRelatedFetchAt = 0;
 
 const EMPTY_FEED: DiscoveryFeed = {
   audiusTracks: [],
@@ -86,6 +99,50 @@ const EMPTY_FEED: DiscoveryFeed = {
   allTracks: [],
 };
 
+const EMPTY_RELATED_FEED: RelatedListeningFeed = {
+  seedLabel: null,
+  tracks: [],
+  albums: [],
+};
+
+function collectListeningHistory(
+  tracksById: Record<string, Track>,
+  recentlyPlayedIds: string[],
+  likedTrackIds: string[]
+): Track[] {
+  const seen = new Set<string>();
+  const list: Track[] = [];
+  for (const id of [...recentlyPlayedIds, ...likedTrackIds]) {
+    if (seen.has(id)) continue;
+    seen.add(id);
+    const track = tracksById[id];
+    if (track) list.push(track);
+  }
+  return list;
+}
+
+function buildLocalRelatedSnapshot(
+  tracksById: Record<string, Track>,
+  recentlyPlayedIds: string[],
+  likedTrackIds: string[],
+  discoveryTracks: Track[],
+  explicitContent: boolean,
+  hiddenTrackIds: string[]
+): RelatedListeningFeed {
+  const historyTracks = collectListeningHistory(tracksById, recentlyPlayedIds, likedTrackIds);
+  const { seedLabel, seedTracks } = buildListeningSeeds(historyTracks);
+  if (seedTracks.length === 0) return EMPTY_RELATED_FEED;
+
+  const candidates = filterVisibleTracks([...discoveryTracks, ...Object.values(tracksById)], {
+    explicitContent,
+    hiddenTrackIds,
+    excludeSourceIds: ['radio'],
+  });
+  const tracks = rankRelatedTracks(candidates, seedTracks, 14);
+  const albums = buildRelatedAlbums(tracks, seedTracks, 10);
+  return { seedLabel, tracks, albums };
+}
+
 export const useLibraryStore = create<LibraryState>((set, get) => ({
   tracksById: {},
   playlists: [],
@@ -94,6 +151,7 @@ export const useLibraryStore = create<LibraryState>((set, get) => ({
   playCountsByTrackId: {},
   followedArtists: [],
   discoveryFeed: EMPTY_FEED,
+  relatedFeed: EMPTY_RELATED_FEED,
   isLoadingFeed: false,
   isScanningDevice: false,
   deviceScanMessage: null,
@@ -133,6 +191,17 @@ export const useLibraryStore = create<LibraryState>((set, get) => ({
       tracksById[t.id] = t;
     }
 
+    const hiddenList = Array.isArray(savedHidden) ? savedHidden : [];
+    const settingsSnapshot = useSettingsStore.getState().settings;
+    const localRelated = buildLocalRelatedSnapshot(
+      tracksById,
+      recentlyPlayedIds,
+      likedTrackIds,
+      [],
+      settingsSnapshot.explicitContent,
+      hiddenList
+    );
+
     set({
       tracksById,
       playlists,
@@ -140,8 +209,9 @@ export const useLibraryStore = create<LibraryState>((set, get) => ({
       recentlyPlayedIds,
       playCountsByTrackId,
       followedArtists: Array.isArray(savedFollowed) ? savedFollowed : [],
-      hiddenTrackIds: Array.isArray(savedHidden) ? savedHidden : [],
+      hiddenTrackIds: hiddenList,
       recentSearches,
+      relatedFeed: localRelated,
       isHydrated: true,
     });
 
@@ -299,6 +369,10 @@ export const useLibraryStore = create<LibraryState>((set, get) => ({
         recommendedTracks: withoutHidden(state.discoveryFeed.recommendedTracks),
         allTracks: withoutHidden(state.discoveryFeed.allTracks),
       },
+      relatedFeed: {
+        ...state.relatedFeed,
+        tracks: withoutHidden(state.relatedFeed.tracks),
+      },
     }));
     await setKvJson(HIDDEN_TRACKS_KEY, nextHidden).catch(() => {});
   },
@@ -325,17 +399,42 @@ export const useLibraryStore = create<LibraryState>((set, get) => ({
   recordPlayed: async (track) => {
     await upsertTrack(track);
     await recordRecentlyPlayedDb(track.id);
+    const settings = useSettingsStore.getState().settings;
     set((state) => {
       const filtered = state.recentlyPlayedIds.filter((id) => id !== track.id);
+      const nextRecentlyPlayed = [track.id, ...filtered].slice(0, 30);
+      const nextTracksById = { ...state.tracksById, [track.id]: track };
+      const localSnapshot = buildLocalRelatedSnapshot(
+        nextTracksById,
+        nextRecentlyPlayed,
+        state.likedTrackIds,
+        state.discoveryFeed.allTracks,
+        settings.explicitContent,
+        state.hiddenTrackIds
+      );
       return {
-        tracksById: { ...state.tracksById, [track.id]: track },
-        recentlyPlayedIds: [track.id, ...filtered].slice(0, 30),
+        tracksById: nextTracksById,
+        recentlyPlayedIds: nextRecentlyPlayed,
         playCountsByTrackId: {
           ...state.playCountsByTrackId,
           [track.id]: (state.playCountsByTrackId[track.id] ?? 0) + 1,
         },
+        relatedFeed:
+          localSnapshot.tracks.length > 0 || state.relatedFeed.tracks.length === 0
+            ? localSnapshot
+            : state.relatedFeed,
       };
     });
+
+    const state = get();
+    if (
+      state.isHydrated &&
+      !settings.offlineOnly &&
+      track.sourceId !== 'radio' &&
+      Date.now() - lastRelatedFetchAt >= RELATED_REFRESH_COOLDOWN_MS
+    ) {
+      state.refreshRelatedRecommendations().catch(() => {});
+    }
   },
 
   createPlaylist: async (name, description) => {
@@ -469,18 +568,72 @@ export const useLibraryStore = create<LibraryState>((set, get) => ({
     set({ isLoadingFeed: true });
     try {
       const { settings, profile } = useSettingsStore.getState();
-      const feed = await fetchDiscoveryFeed({
-        explicitContent: settings.explicitContent,
-        hiddenTrackIds: get().hiddenTrackIds,
-        dataSaver: settings.dataSaver,
-        favoriteGenres: profile.favoriteArtists,
-      });
+      const [feed] = await Promise.all([
+        fetchDiscoveryFeed({
+          explicitContent: settings.explicitContent,
+          hiddenTrackIds: get().hiddenTrackIds,
+          dataSaver: settings.dataSaver,
+          favoriteGenres: profile.favoriteArtists,
+        }),
+        get().refreshRelatedRecommendations(),
+      ]);
       if (feed.allTracks.length > 0) {
         get().registerTracks(feed.allTracks);
       }
       set({ discoveryFeed: feed });
+
+      const currentState = get();
+      if (currentState.relatedFeed.tracks.length < 6) {
+        const merged = buildLocalRelatedSnapshot(
+          currentState.tracksById,
+          currentState.recentlyPlayedIds,
+          currentState.likedTrackIds,
+          [...currentState.relatedFeed.tracks, ...feed.allTracks],
+          settings.explicitContent,
+          currentState.hiddenTrackIds
+        );
+        if (merged.tracks.length > currentState.relatedFeed.tracks.length) {
+          set({ relatedFeed: merged });
+        }
+      }
     } finally {
       set({ isLoadingFeed: false });
     }
+  },
+
+  refreshRelatedRecommendations: async () => {
+    const state = get();
+    const { settings } = useSettingsStore.getState();
+    const historyTracks = collectListeningHistory(
+      state.tracksById,
+      state.recentlyPlayedIds,
+      state.likedTrackIds
+    );
+    if (historyTracks.length === 0) {
+      set({ relatedFeed: EMPTY_RELATED_FEED });
+      return;
+    }
+
+    lastRelatedFetchAt = Date.now();
+    const result = await fetchRelatedListeningFeed({
+      historyTracks,
+      existingCatalog: [...state.discoveryFeed.allTracks, ...Object.values(state.tracksById)],
+      offlineOnly: settings.offlineOnly,
+      dataSaver: settings.dataSaver,
+      filterOptions: {
+        explicitContent: settings.explicitContent,
+        hiddenTrackIds: state.hiddenTrackIds,
+      },
+    });
+    if (result.fetchedTracks.length > 0) {
+      get().registerTracks(result.fetchedTracks);
+    }
+    set({
+      relatedFeed: {
+        seedLabel: result.seedLabel,
+        tracks: result.tracks,
+        albums: result.albums,
+      },
+    });
   },
 }));

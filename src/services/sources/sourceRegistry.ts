@@ -99,6 +99,7 @@ export function isTrackDownloadable(track: Track): boolean {
 export interface TrackFilterOptions {
   explicitContent?: boolean;
   hiddenTrackIds?: string[];
+  excludeSourceIds?: MusicSourceId[];
 }
 
 export function filterVisibleTracks(
@@ -134,9 +135,14 @@ export async function searchAllSources(
   const q = query.trim();
   if (!q) return { tracks: [], errors: [] };
 
+  const excluded = filterOptions?.excludeSourceIds?.length
+    ? new Set(filterOptions.excludeSourceIds)
+    : null;
+
   const activeProviders: MusicSourceProvider[] = offlineOnly
     ? [localSourceProvider]
     : getAllProviders().filter((p) => {
+        if (excluded?.has(p.id)) return false;
         if (sourceFilter && sourceFilter !== 'all' && p.id !== sourceFilter) return false;
         return p.isConfigured();
       });

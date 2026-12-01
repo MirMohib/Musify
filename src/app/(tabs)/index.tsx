@@ -59,6 +59,7 @@ export default function HomeScreen() {
   const recentlyPlayedIds = useLibraryStore((s) => s.recentlyPlayedIds);
   const hiddenTrackIds = useLibraryStore((s) => s.hiddenTrackIds);
   const discoveryFeed = useLibraryStore((s) => s.discoveryFeed);
+  const relatedFeed = useLibraryStore((s) => s.relatedFeed);
   const isLoadingFeed = useLibraryStore((s) => s.isLoadingFeed);
   const isScanningDevice = useLibraryStore((s) => s.isScanningDevice);
   const refreshDiscovery = useLibraryStore((s) => s.refreshDiscovery);
@@ -115,13 +116,18 @@ export default function HomeScreen() {
     [discoveryFeed.audiusTracks, discoveryFeed.hearthisTracks, explicitContent, hiddenTrackIds]
   );
 
-  const customTrending = useMemo(
+  const relatedTracks = useMemo(
     () =>
-      filterVisibleTracks(discoveryFeed.customTracks, {
+      filterVisibleTracks(relatedFeed.tracks, {
         explicitContent,
         hiddenTrackIds,
       }),
-    [discoveryFeed.customTracks, explicitContent, hiddenTrackIds]
+    [relatedFeed.tracks, explicitContent, hiddenTrackIds]
+  );
+
+  const relatedAlbums = useMemo(
+    () => (offlineOnly ? [] : relatedFeed.albums),
+    [relatedFeed.albums, offlineOnly]
   );
 
   const recommendedTracks = useMemo(
@@ -265,6 +271,57 @@ export default function HomeScreen() {
     );
   };
 
+  const renderAlbumShelf = (
+    title: string,
+    albums: typeof relatedAlbums
+  ) => {
+    if (albums.length === 0) return null;
+    return (
+      <View style={styles.sectionBlock}>
+        <View style={styles.sectionHeaderRow}>
+          <Text style={[styles.sectionTitle, { color: theme.text }]}>{title}</Text>
+          {isLoadingFeed && <ActivityIndicator size="small" color={Palette.brandGreen} />}
+        </View>
+        <ScrollView
+          horizontal
+          showsHorizontalScrollIndicator={false}
+          contentContainerStyle={styles.horizontalList}
+        >
+          {albums.slice(0, 10).map((album) => (
+            <PlaylistCard
+              key={`related-album-${album.id}`}
+              title={album.title}
+              subtitle={
+                album.trackCount > 1
+                  ? `${album.artist} · ${album.trackCount} tracks`
+                  : album.artist
+              }
+              artworkUrl={album.artworkUrl}
+              localArtworkUri={album.localArtworkUri}
+              artworkAsset={album.artworkAsset}
+              dominantColor={album.dominantColor}
+              size={150}
+              onPress={() =>
+                router.push({
+                  pathname: '/album/[id]',
+                  params: {
+                    id: album.id,
+                    title: album.title,
+                    artist: album.artist,
+                  },
+                })
+              }
+            />
+          ))}
+        </ScrollView>
+      </View>
+    );
+  };
+
+  const relatedSongsTitle = relatedFeed.seedLabel
+    ? `More like ${relatedFeed.seedLabel}`
+    : 'Related to your listening';
+
   const effectiveFilter: HomeFilter = offlineOnly ? 'offline' : activeFilter;
   const showMusic = effectiveFilter === 'all' || effectiveFilter === 'music';
   const showRadio = effectiveFilter === 'all';
@@ -375,7 +432,9 @@ export default function HomeScreen() {
       {/* Horizontal Shelves */}
       {showMusic && renderCardShelf('Picked for you', recommendedTracks, 'Picked for you')}
 
-      {showMusic && renderCardShelf('From Your Server', customTrending, 'From Your Server', true)}
+      {showMusic && renderCardShelf(relatedSongsTitle, relatedTracks, 'Related to your listening', true)}
+
+      {showMusic && renderAlbumShelf('Related albums', relatedAlbums)}
 
       {showMusic && renderCardShelf('Trending Now', musicTrending, 'Trending Now', true)}
 
