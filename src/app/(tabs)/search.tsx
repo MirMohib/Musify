@@ -721,22 +721,28 @@ const styles = StyleSheet.create({
     fontSize: 14,
   },
   filterScroll: {
-    maxHeight: 44,
+    flexGrow: 0,
+    flexShrink: 0,
   },
   filterRow: {
     paddingHorizontal: Spacing.lg,
-    paddingVertical: 6,
+    paddingVertical: 8,
     gap: 8,
+    alignItems: 'center',
   },
   filterPill: {
     paddingHorizontal: 14,
-    paddingVertical: 6,
+    paddingVertical: 8,
+    minHeight: 34,
     borderRadius: Radii.pill,
     borderWidth: 1,
+    justifyContent: 'center',
+    alignItems: 'center',
   },
   filterPillText: {
     fontFamily: FontFamily.semiBold,
     fontSize: 12.5,
+    lineHeight: 16,
   },
   infoBanner: {
     marginHorizontal: Spacing.lg,

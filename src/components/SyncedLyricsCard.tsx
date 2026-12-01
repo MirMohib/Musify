@@ -4,6 +4,7 @@ import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
   ActivityIndicator,
   Modal,
+  Platform,
   Pressable,
   ScrollView,
   StyleSheet,
@@ -21,6 +22,12 @@ import {
 import { usePlayerStore } from '@/store/usePlayerStore';
 import { useSettingsStore } from '@/store/useSettingsStore';
 import type { Track } from '@/types/music';
+
+const ARABIC_URDU_REGEX = /[\u0600-\u06FF\u0750-\u077F\u08A0-\u08FF\uFB50-\uFDFF\uFE70-\uFEFF]/;
+
+function isRtlScript(text?: string | null): boolean {
+  return Boolean(text && ARABIC_URDU_REGEX.test(text));
+}
 
 interface SyncedLyricsCardProps {
   track: Track;
@@ -160,6 +167,7 @@ export const SyncedLyricsCard = React.memo(function SyncedLyricsCard({
           {syncedLines.map((line, idx) => {
             const isActive = idx === activeIndex;
             const isPast = activeIndex >= 0 && idx < activeIndex;
+            const rtlLine = isRtlScript(line.text);
             return (
               <Pressable
                 key={`${line.timeMs}-${idx}`}
@@ -176,6 +184,7 @@ export const SyncedLyricsCard = React.memo(function SyncedLyricsCard({
                 <Text
                   style={[
                     inModal ? styles.modalLineText : styles.inlineLineText,
+                    rtlLine && (inModal ? styles.rtlModalLineText : styles.rtlInlineLineText),
                     isActive
                       ? styles.activeLineText
                       : isPast
@@ -193,13 +202,20 @@ export const SyncedLyricsCard = React.memo(function SyncedLyricsCard({
     }
 
     if (hasPlain && lyrics?.plainLyrics) {
+      const rtlPlain = isRtlScript(lyrics.plainLyrics);
       return (
         <ScrollView
           nestedScrollEnabled
           showsVerticalScrollIndicator={false}
           style={inModal ? styles.modalScroll : styles.inlineScroll}
+          contentContainerStyle={styles.plainContainer}
         >
-          <Text style={inModal ? styles.modalPlainText : styles.plainText}>
+          <Text
+            style={[
+              inModal ? styles.modalPlainText : styles.plainText,
+              rtlPlain && (inModal ? styles.rtlModalPlainText : styles.rtlPlainText),
+            ]}
+          >
             {lyrics.plainLyrics}
           </Text>
         </ScrollView>
@@ -363,21 +379,44 @@ const styles = StyleSheet.create({
     flex: 1,
   },
   linesContainer: {
-    paddingVertical: Spacing.xs,
+    paddingVertical: Spacing.sm,
     gap: 10,
   },
+  plainContainer: {
+    paddingVertical: Spacing.xs,
+  },
   lineRow: {
-    paddingVertical: 2,
+    paddingVertical: 4,
   },
   inlineLineText: {
     fontFamily: FontFamily.semiBold,
     fontSize: 16,
-    lineHeight: 23,
+    lineHeight: 24,
   },
   modalLineText: {
     fontFamily: FontFamily.bold,
     fontSize: 22,
-    lineHeight: 31,
+    lineHeight: 32,
+  },
+  rtlInlineLineText: {
+    fontFamily: Platform.OS === 'ios' ? 'Geeza Pro' : 'sans-serif',
+    fontWeight: '600',
+    fontSize: 17,
+    lineHeight: 34,
+    paddingVertical: 4,
+    textAlign: 'right',
+    writingDirection: 'rtl',
+    includeFontPadding: true,
+  },
+  rtlModalLineText: {
+    fontFamily: Platform.OS === 'ios' ? 'Geeza Pro' : 'sans-serif',
+    fontWeight: '700',
+    fontSize: 22,
+    lineHeight: 44,
+    paddingVertical: 6,
+    textAlign: 'right',
+    writingDirection: 'rtl',
+    includeFontPadding: true,
   },
   activeLineText: {
     color: Palette.white,
@@ -399,6 +438,24 @@ const styles = StyleSheet.create({
     fontSize: 17,
     lineHeight: 26,
     color: 'rgba(255,255,255,0.9)',
+  },
+  rtlPlainText: {
+    fontFamily: Platform.OS === 'ios' ? 'Geeza Pro' : 'sans-serif',
+    fontSize: 16,
+    lineHeight: 32,
+    paddingVertical: 4,
+    textAlign: 'right',
+    writingDirection: 'rtl',
+    includeFontPadding: true,
+  },
+  rtlModalPlainText: {
+    fontFamily: Platform.OS === 'ios' ? 'Geeza Pro' : 'sans-serif',
+    fontSize: 19,
+    lineHeight: 38,
+    paddingVertical: 6,
+    textAlign: 'right',
+    writingDirection: 'rtl',
+    includeFontPadding: true,
   },
   stateBox: {
     minHeight: 72,
