@@ -132,6 +132,7 @@ export interface AppSettings {
   dataSaver: boolean;
   customApiUrl: string;
   customApiDownloadable: boolean;
+  autoplaySimilar: boolean;
 }
 
 export interface SearchResults {

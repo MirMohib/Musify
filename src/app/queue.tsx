@@ -16,7 +16,7 @@ import { SleepTimerSheet } from '@/components/SleepTimerSheet';
 import { TrackArtwork } from '@/components/TrackArtwork';
 import { FontFamily, Palette, Radii, Spacing } from '@/constants/theme';
 import { usePlayerStore } from '@/store/usePlayerStore';
-import { useAppTheme } from '@/store/useSettingsStore';
+import { useAppTheme, useSettingsStore } from '@/store/useSettingsStore';
 
 export default function QueueScreen() {
   const router = useRouter();
@@ -37,6 +37,9 @@ export default function QueueScreen() {
   const moveQueueItem = usePlayerStore((s) => s.moveQueueItem);
   const removeFromQueue = usePlayerStore((s) => s.removeFromQueue);
   const clearUpcomingQueue = usePlayerStore((s) => s.clearUpcomingQueue);
+
+  const autoplaySimilar = useSettingsStore((s) => s.settings.autoplaySimilar);
+  const updateSettings = useSettingsStore((s) => s.updateSettings);
 
   const [timerOpen, setTimerOpen] = useState(false);
 
@@ -150,7 +153,9 @@ export default function QueueScreen() {
           }
           ListEmptyComponent={
             <Text style={[styles.emptyText, { color: theme.textSecondary }]}>
-              No upcoming tracks in queue. Add tracks from Search or Track Options.
+              {autoplaySimilar
+                ? 'Endless Mix is active — similar tracks will queue automatically when this song finishes.'
+                : 'No upcoming tracks in queue. Add tracks from Search or Track Options.'}
             </Text>
           }
           renderItem={({ item }) => (
@@ -226,6 +231,29 @@ export default function QueueScreen() {
               ]}
             >
               Shuffle
+            </Text>
+          </Pressable>
+
+          <Pressable
+            onPress={() => {
+              Haptics.selectionAsync().catch(() => {});
+              updateSettings({ autoplaySimilar: !autoplaySimilar }).catch(() => {});
+            }}
+            style={[styles.bottomCardBtn, { backgroundColor: tileBg }]}
+            accessibilityLabel={autoplaySimilar ? 'Disable Endless Mix' : 'Enable Endless Mix'}
+          >
+            <Ionicons
+              name="infinite"
+              size={22}
+              color={autoplaySimilar ? Palette.brandGreen : theme.text}
+            />
+            <Text
+              style={[
+                styles.bottomBtnLabel,
+                { color: autoplaySimilar ? Palette.brandGreen : theme.textSecondary },
+              ]}
+            >
+              Endless
             </Text>
           </Pressable>
 

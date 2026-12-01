@@ -469,3 +469,69 @@ export async function fetchRelatedListeningFeed(params: {
     fetchedTracks,
   };
 }
+
+/** Picks the best unseen similar track when the active queue ends. */
+export async function pickAutoplayNextTrack(params: {
+  currentTrack: Track;
+  queue: Track[];
+  existingCatalog: Track[];
+  offlineOnly: boolean;
+  dataSaver?: boolean;
+  allowRemoteFetch?: boolean;
+  filterOptions?: TrackFilterOptions;
+  isOfflineAvailable?: (track: Track) => boolean;
+}): Promise<Track | null> {
+  const {
+    currentTrack,
+    queue,
+    existingCatalog,
+    offlineOnly,
+    dataSaver,
+    allowRemoteFetch = true,
+    filterOptions,
+    isOfflineAvailable,
+  } = params;
+
+  const queueIds = new Set(queue.map((t) => t.id));
+  queueIds.add(currentTrack.id);
+  const queueSigs = new Set(queue.map(trackSignature));
+  queueSigs.add(trackSignature(currentTrack));
+
+  const isEligible = (candidate: Track): boolean => {
+    if (candidate.sourceId === 'radio') return false;
+    if (queueIds.has(candidate.id) || queueSigs.has(trackSignature(candidate))) return false;
+    if (offlineOnly && isOfflineAvailable && !isOfflineAvailable(candidate)) return false;
+    return true;
+  };
+
+  const seeds = [currentTrack, ...queue.slice(-3)];
+  const visibleCatalog = filterVisibleTracks(existingCatalog, {
+    ...filterOptions,
+    excludeSourceIds: ['radio'],
+  }).filter(isEligible);
+
+  const localRanked = rankRelatedTracks(visibleCatalog, seeds, 10);
+  if (localRanked[0]) {
+    return localRanked[0];
+  }
+
+  if (!offlineOnly && allowRemoteFetch) {
+    const remote = await fetchRelatedListeningFeed({
+      historyTracks: seeds,
+      existingCatalog: visibleCatalog,
+      offlineOnly: false,
+      dataSaver,
+      filterOptions,
+    }).catch(() => null);
+
+    if (remote) {
+      const remoteCandidate = remote.tracks.find(isEligible) ?? remote.fetchedTracks.find(isEligible);
+      if (remoteCandidate) {
+        return remoteCandidate;
+      }
+    }
+  }
+
+  // Fallback to any eligible unseen track in the local/cached catalog
+  return visibleCatalog[0] ?? null;
+}

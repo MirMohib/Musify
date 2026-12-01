@@ -615,6 +615,7 @@ export const DEFAULT_SETTINGS: AppSettings = {
   dataSaver: false,
   customApiUrl: '',
   customApiDownloadable: true,
+  autoplaySimilar: true,
 };
 
 export const DEFAULT_PROFILE: UserProfile = {

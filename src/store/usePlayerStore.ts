@@ -2,6 +2,7 @@ import * as Device from 'expo-device';
 import { create } from 'zustand';
 
 import { audioService } from '@/services/audio/AudioService';
+import { pickAutoplayNextTrack } from '@/services/recommendations/listeningRecommendations';
 import { resolvePlayableUri } from '@/services/sources/sourceRegistry';
 import { useDownloadStore } from '@/store/useDownloadStore';
 import { useLibraryStore } from '@/store/useLibraryStore';
@@ -203,8 +204,63 @@ export const usePlayerStore = create<PlayerState>((set, get) => ({
   },
 
   next: async () => {
-    const { queue, currentIndex, shuffle, repeatMode, contextTitle, playHistory } = get();
+    const {
+      currentTrack,
+      queue,
+      currentIndex,
+      shuffle,
+      repeatMode,
+      contextTitle,
+      playHistory,
+    } = get();
     if (queue.length === 0) return;
+
+    const tryAutoplayNext = async (): Promise<boolean> => {
+      const settings = useSettingsStore.getState().settings;
+      if (!settings.autoplaySimilar || !currentTrack) return false;
+
+      const seqSnapshot = playRequestSeq;
+      const libraryState = useLibraryStore.getState();
+      const downloads = useDownloadStore.getState().downloads;
+      const seenIds = new Set<string>();
+      const existingCatalog: Track[] = [];
+      for (const item of [
+        ...libraryState.relatedFeed.tracks,
+        ...libraryState.discoveryFeed.allTracks,
+        ...Object.values(libraryState.tracksById),
+      ]) {
+        if (seenIds.has(item.id)) continue;
+        seenIds.add(item.id);
+        existingCatalog.push(item);
+      }
+
+      const candidate = await pickAutoplayNextTrack({
+        currentTrack,
+        queue,
+        existingCatalog,
+        offlineOnly: settings.offlineOnly,
+        dataSaver: settings.dataSaver,
+        allowRemoteFetch: libraryState.isHydrated && !settings.offlineOnly,
+        filterOptions: {
+          explicitContent: settings.explicitContent,
+          hiddenTrackIds: libraryState.hiddenTrackIds,
+        },
+        isOfflineAvailable: (t) =>
+          t.sourceId === 'local' || downloads[t.id]?.status === 'completed',
+      });
+
+      if (seqSnapshot !== playRequestSeq || !candidate) {
+        return false;
+      }
+
+      useLibraryStore.getState().registerTracks([candidate]);
+      const latestQueue = get().queue;
+      const expandedQueue = latestQueue.some((t) => t.id === candidate.id)
+        ? latestQueue
+        : [...latestQueue, candidate];
+      await get().playTrack(candidate, expandedQueue, contextTitle || 'Endless Mix');
+      return true;
+    };
 
     let nextIndex = currentIndex + 1;
     if (shuffle && queue.length > 1) {
@@ -221,6 +277,7 @@ export const usePlayerStore = create<PlayerState>((set, get) => ({
           nextIndex = Math.floor(Math.random() * queue.length);
         } while (nextIndex === currentIndex);
       } else {
+        if (await tryAutoplayNext()) return;
         await audioService.pause();
         await audioService.seekTo(0);
         set({ isPlaying: false, positionMs: 0, playHistory: [] });
@@ -230,6 +287,7 @@ export const usePlayerStore = create<PlayerState>((set, get) => ({
       if (repeatMode === 'all') {
         nextIndex = 0;
       } else {
+        if (await tryAutoplayNext()) return;
         await audioService.pause();
         await audioService.seekTo(0);
         set({ isPlaying: false, positionMs: 0 });

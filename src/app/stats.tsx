@@ -1,4 +1,5 @@
 import { Ionicons } from '@expo/vector-icons';
+import { LinearGradient } from 'expo-linear-gradient';
 import { useRouter } from 'expo-router';
 import React, { useMemo } from 'react';
 import {
@@ -11,95 +12,58 @@ import {
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { DockedMiniPlayerFooter } from '@/components/DockedMiniPlayerFooter';
+import { TrackArtwork } from '@/components/TrackArtwork';
 import { FontFamily, Palette, Radii, Spacing } from '@/constants/theme';
 import { useDownloadStore } from '@/store/useDownloadStore';
 import { useLibraryStore } from '@/store/useLibraryStore';
-import { useAppTheme } from '@/store/useSettingsStore';
-import type { MusicSourceId, Track } from '@/types/music';
-import { formatBytes, formatDuration, getSourceLabel, hexWithAlpha } from '@/utils/format';
+import { usePlayerStore } from '@/store/usePlayerStore';
+import { useAppTheme, useSettingsStore } from '@/store/useSettingsStore';
+import { formatBytes, getSourceLabel, hexWithAlpha } from '@/utils/format';
+import { buildListeningRecap, formatListeningTime } from '@/utils/listeningStats';
 
 export default function ListeningStatsScreen() {
   const router = useRouter();
   const insets = useSafeAreaInsets();
   const theme = useAppTheme();
 
+  const profile = useSettingsStore((s) => s.profile);
   const tracksById = useLibraryStore((s) => s.tracksById);
   const playlists = useLibraryStore((s) => s.playlists);
   const likedTrackIds = useLibraryStore((s) => s.likedTrackIds);
   const recentlyPlayedIds = useLibraryStore((s) => s.recentlyPlayedIds);
   const playCountsByTrackId = useLibraryStore((s) => s.playCountsByTrackId);
+  const playTrack = usePlayerStore((s) => s.playTrack);
 
   const downloads = useDownloadStore((s) => s.downloads);
   const totalBytesUsed = useDownloadStore((s) => s.totalBytesUsed);
 
-  const stats = useMemo(() => {
-    const allTracks = Object.values(tracksById);
-    const recentTracks = recentlyPlayedIds
-      .map((id) => tracksById[id])
-      .filter((t): t is Track => Boolean(t));
+  const stats = useMemo(
+    () =>
+      buildListeningRecap({
+        tracksById,
+        playCountsByTrackId,
+        recentlyPlayedIds,
+        likedTrackIds,
+        playlists,
+        downloads,
+      }),
+    [tracksById, playCountsByTrackId, recentlyPlayedIds, likedTrackIds, playlists, downloads]
+  );
 
-    const completedDownloads = Object.values(downloads).filter(
-      (d) => d.status === 'completed'
-    ).length;
-    const deviceTracksCount = allTracks.filter((t) => t.sourceId === 'local').length;
-
-    const totalRecentMs = recentTracks.reduce((acc, t) => acc + (t.durationMs || 0), 0);
-
-    const artistCounts = new Map<string, number>();
-    const countedTrackIds = new Set<string>();
-    for (const [trackId, plays] of Object.entries(playCountsByTrackId)) {
-      const track = tracksById[trackId];
-      const artist = track?.artist?.trim();
-      if (!artist) continue;
-      countedTrackIds.add(trackId);
-      artistCounts.set(artist, (artistCounts.get(artist) ?? 0) + Math.max(1, plays));
-    }
-    for (const track of recentTracks) {
-      if (countedTrackIds.has(track.id)) continue;
-      const artist = track.artist?.trim();
-      if (!artist) continue;
-      artistCounts.set(artist, (artistCounts.get(artist) ?? 0) + 1);
-    }
-    const topArtists = Array.from(artistCounts.entries())
-      .sort((a, b) => b[1] - a[1])
-      .slice(0, 6);
-
-    const sourceCounts = new Map<MusicSourceId, number>();
-    const sourcePool = recentTracks.length > 0 ? recentTracks : allTracks;
-    for (const track of sourcePool) {
-      sourceCounts.set(track.sourceId, (sourceCounts.get(track.sourceId) ?? 0) + 1);
-    }
-    const topSources = Array.from(sourceCounts.entries()).sort((a, b) => b[1] - a[1]);
-    const maxSourceCount = topSources[0]?.[1] ?? 1;
-
-    return {
-      recentTracks,
-      recentCount: recentTracks.length,
-      likedCount: likedTrackIds.length,
-      playlistsCount: playlists.length,
-      completedDownloads,
-      deviceTracksCount,
-      totalRecentMs,
-      topArtists,
-      topSources,
-      maxSourceCount,
-      isRecentBreakdown: recentTracks.length > 0,
-    };
-  }, [
-    tracksById,
-    recentlyPlayedIds,
-    playCountsByTrackId,
-    downloads,
-    likedTrackIds.length,
-    playlists.length,
-  ]);
+  const topTracksQueue = useMemo(
+    () => stats.topTracks.map((item) => item.track),
+    [stats.topTracks]
+  );
 
   const cards = [
     {
-      label: 'Recent Plays',
-      value: String(stats.recentCount),
-      sub: stats.totalRecentMs > 0 ? `${formatDuration(stats.totalRecentMs)} total` : 'No recent playback',
-      icon: 'time-outline' as const,
+      label: 'Total Plays',
+      value: String(stats.totalPlays),
+      sub:
+        stats.totalListeningMs > 0
+          ? `${formatListeningTime(stats.totalListeningMs)} listened`
+          : 'No playback yet',
+      icon: 'play-circle-outline' as const,
       onPress: () => router.push('/recents' as never),
     },
     {
@@ -112,7 +76,7 @@ export default function ListeningStatsScreen() {
     {
       label: 'Playlists',
       value: String(stats.playlistsCount),
-      sub: 'Custom collections',
+      sub: `${stats.uniqueArtistsCount} ${stats.uniqueArtistsCount === 1 ? 'artist' : 'artists'} played`,
       icon: 'musical-notes-outline' as const,
       onPress: () => router.push('/(tabs)/library'),
     },
@@ -125,17 +89,83 @@ export default function ListeningStatsScreen() {
     },
   ];
 
+  const spotlightTrack = stats.topTracks[0];
+  const spotlightArtist = stats.topArtists[0];
+
   return (
     <View style={[styles.root, { backgroundColor: theme.background, paddingTop: insets.top + 8 }]}>
       <View style={styles.header}>
         <Pressable onPress={() => router.back()} hitSlop={10} accessibilityLabel="Go back">
           <Ionicons name="chevron-back" size={24} color={theme.text} />
         </Pressable>
-        <Text style={[styles.headerTitle, { color: theme.text }]}>Listening Stats</Text>
+        <Text style={[styles.headerTitle, { color: theme.text }]}>Listening Recap</Text>
         <View style={{ width: 24 }} />
       </View>
 
       <ScrollView contentContainerStyle={styles.content} showsVerticalScrollIndicator={false}>
+        {/* Hero Listening Recap Banner */}
+        <LinearGradient
+          colors={['#17472C', '#14241B', theme.surfaceElevated]}
+          start={{ x: 0, y: 0 }}
+          end={{ x: 1, y: 1 }}
+          style={styles.recapCard}
+        >
+          <View style={styles.recapTopRow}>
+            <View style={{ flex: 1, gap: 4 }}>
+              <Text style={styles.recapEyebrow}>PERSONAL RECAP</Text>
+              <Text style={styles.recapTitle} numberOfLines={1}>
+                {profile.name}&apos;s Highlights
+              </Text>
+              <Text style={styles.recapSub}>
+                {stats.totalPlays > 0
+                  ? `${formatListeningTime(stats.totalListeningMs)} listened · ${stats.totalPlays} plays across ${stats.uniqueArtistsCount} artists`
+                  : 'Play songs to build your personalized Listening Recap.'}
+              </Text>
+            </View>
+            {spotlightTrack && (
+              <TrackArtwork
+                artworkUrl={spotlightTrack.track.artworkUrl}
+                localArtworkUri={spotlightTrack.track.localArtworkUri}
+                artworkAsset={spotlightTrack.track.artworkAsset}
+                dominantColor={spotlightTrack.track.dominantColor}
+                size={68}
+                borderRadius={Radii.lg}
+              />
+            )}
+          </View>
+
+          {spotlightTrack && (
+            <View style={styles.recapFooterRow}>
+              <View style={styles.recapSpotlightPills}>
+                {spotlightArtist && (
+                  <View style={styles.spotlightChip}>
+                    <Text style={styles.spotlightChipText} numberOfLines={1}>
+                      #1 Artist: {spotlightArtist.artist}
+                    </Text>
+                  </View>
+                )}
+                <View style={styles.spotlightChip}>
+                  <Text style={styles.spotlightChipText} numberOfLines={1}>
+                    #1 Song: {spotlightTrack.track.title}
+                  </Text>
+                </View>
+              </View>
+
+              <Pressable
+                onPress={() =>
+                  playTrack(spotlightTrack.track, topTracksQueue, 'Your Top Songs')
+                }
+                style={styles.playRecapBtn}
+                accessibilityLabel="Play top songs mix"
+              >
+                <Ionicons name="play" size={16} color="#121212" />
+                <Text style={styles.playRecapText}>Play Top</Text>
+              </Pressable>
+            </View>
+          )}
+        </LinearGradient>
+
+        {/* 2x2 Summary Cards */}
         <View style={styles.grid}>
           {cards.map((card) => (
             <Pressable
@@ -157,9 +187,10 @@ export default function ListeningStatsScreen() {
           ))}
         </View>
 
+        {/* Top Songs */}
         <View style={[styles.sectionCard, { backgroundColor: theme.surfaceElevated }]}>
           <View style={styles.sectionHeader}>
-            <Text style={[styles.sectionTitle, { color: theme.text }]}>Top Artists</Text>
+            <Text style={[styles.sectionTitle, { color: theme.text }]}>Top Tracks</Text>
             {stats.recentCount > 0 && (
               <Pressable onPress={() => router.push('/recents' as never)} hitSlop={8}>
                 <Text style={styles.linkText}>See recents</Text>
@@ -167,15 +198,61 @@ export default function ListeningStatsScreen() {
             )}
           </View>
 
+          {stats.topTracks.length === 0 ? (
+            <Text style={[styles.emptyText, { color: theme.textSecondary }]}>
+              Play tracks to rank your most-replayed songs here.
+            </Text>
+          ) : (
+            stats.topTracks.map(({ track, plays }, index) => (
+              <Pressable
+                key={track.id}
+                onPress={() => playTrack(track, topTracksQueue, 'Your Top Songs')}
+                style={[
+                  styles.listRow,
+                  index < stats.topTracks.length - 1 && {
+                    borderBottomWidth: StyleSheet.hairlineWidth,
+                    borderBottomColor: theme.border,
+                  },
+                ]}
+              >
+                <Text style={[styles.rankNum, { color: Palette.brandGreen }]}>
+                  {index + 1}
+                </Text>
+                <TrackArtwork
+                  artworkUrl={track.artworkUrl}
+                  localArtworkUri={track.localArtworkUri}
+                  artworkAsset={track.artworkAsset}
+                  dominantColor={track.dominantColor}
+                  size={42}
+                  borderRadius={4}
+                />
+                <View style={{ flex: 1 }}>
+                  <Text style={[styles.rowTitle, { color: theme.text }]} numberOfLines={1}>
+                    {track.title}
+                  </Text>
+                  <Text style={[styles.rowSub, { color: theme.textSecondary }]} numberOfLines={1}>
+                    {track.artist} · {plays} {plays === 1 ? 'play' : 'plays'}
+                  </Text>
+                </View>
+                <Ionicons name="play-circle-outline" size={20} color={Palette.brandGreen} />
+              </Pressable>
+            ))
+          )}
+        </View>
+
+        {/* Top Artists */}
+        <View style={[styles.sectionCard, { backgroundColor: theme.surfaceElevated }]}>
+          <Text style={[styles.sectionTitle, { color: theme.text }]}>Top Artists</Text>
+
           {stats.topArtists.length === 0 ? (
             <Text style={[styles.emptyText, { color: theme.textSecondary }]}>
               Play some tracks to see your most-listened artists here.
             </Text>
           ) : (
-            stats.topArtists.map(([artist, count], index) => (
+            stats.topArtists.map((item, index) => (
               <Pressable
-                key={artist}
-                onPress={() => router.push(`/artist/${encodeURIComponent(artist)}`)}
+                key={item.artist}
+                onPress={() => router.push(`/artist/${encodeURIComponent(item.artist)}`)}
                 style={[
                   styles.listRow,
                   index < stats.topArtists.length - 1 && {
@@ -187,12 +264,19 @@ export default function ListeningStatsScreen() {
                 <Text style={[styles.rankNum, { color: Palette.brandGreen }]}>
                   {index + 1}
                 </Text>
+                <TrackArtwork
+                  artworkUrl={item.artworkUrl}
+                  localArtworkUri={item.localArtworkUri}
+                  dominantColor={item.dominantColor}
+                  size={40}
+                  borderRadius={20}
+                />
                 <View style={{ flex: 1 }}>
                   <Text style={[styles.rowTitle, { color: theme.text }]} numberOfLines={1}>
-                    {artist}
+                    {item.artist}
                   </Text>
                   <Text style={[styles.rowSub, { color: theme.textSecondary }]}>
-                    {count} {count === 1 ? 'play' : 'plays'}
+                    {item.plays} {item.plays === 1 ? 'play' : 'plays'}
                   </Text>
                 </View>
                 <Ionicons name="chevron-forward" size={18} color={theme.textSecondary} />
@@ -201,6 +285,37 @@ export default function ListeningStatsScreen() {
           )}
         </View>
 
+        {/* Top Genres (when metadata exists) */}
+        {stats.topGenres.length > 0 && (
+          <View style={[styles.sectionCard, { backgroundColor: theme.surfaceElevated }]}>
+            <Text style={[styles.sectionTitle, { color: theme.text }]}>Top Genres</Text>
+            {stats.topGenres.map((item) => (
+              <View key={item.genre} style={styles.sourceItem}>
+                <View style={styles.sourceTop}>
+                  <Text style={[styles.rowTitle, { color: theme.text }]}>{item.genre}</Text>
+                  <Text style={[styles.rowSub, { color: theme.textSecondary }]}>
+                    {item.plays} {item.plays === 1 ? 'play' : 'plays'} · {item.sharePct}%
+                  </Text>
+                </View>
+                <View
+                  style={[
+                    styles.barTrack,
+                    { backgroundColor: hexWithAlpha(theme.text, 0.1) },
+                  ]}
+                >
+                  <View
+                    style={[
+                      styles.barFill,
+                      { width: `${item.sharePct}%`, backgroundColor: Palette.brandGreen },
+                    ]}
+                  />
+                </View>
+              </View>
+            ))}
+          </View>
+        )}
+
+        {/* Playback by Source */}
         <View style={[styles.sectionCard, { backgroundColor: theme.surfaceElevated }]}>
           <Text style={[styles.sectionTitle, { color: theme.text }]}>
             {stats.isRecentBreakdown ? 'Recent Playback by Source' : 'Indexed Library by Source'}
@@ -211,7 +326,7 @@ export default function ListeningStatsScreen() {
               No indexed sources yet. Search or scan device audio to get started.
             </Text>
           ) : (
-            stats.topSources.map(([sourceId, count]) => {
+            stats.topSources.map(({ sourceId, count, sharePct }) => {
               const widthPct = Math.max(8, Math.round((count / stats.maxSourceCount) * 100));
               return (
                 <View key={sourceId} style={styles.sourceItem}>
@@ -220,7 +335,7 @@ export default function ListeningStatsScreen() {
                       {getSourceLabel(sourceId)}
                     </Text>
                     <Text style={[styles.rowSub, { color: theme.textSecondary }]}>
-                      {count} {count === 1 ? 'track' : 'tracks'}
+                      {count} {count === 1 ? 'track' : 'tracks'} · {sharePct}%
                     </Text>
                   </View>
                   <View
@@ -265,6 +380,71 @@ const styles = StyleSheet.create({
     paddingHorizontal: Spacing.lg,
     paddingBottom: 28,
     gap: Spacing.lg,
+  },
+  recapCard: {
+    borderRadius: Radii.xl,
+    padding: Spacing.lg,
+    gap: Spacing.md,
+  },
+  recapTopRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: Spacing.md,
+  },
+  recapEyebrow: {
+    fontFamily: FontFamily.bold,
+    fontSize: 10.5,
+    letterSpacing: 1,
+    color: Palette.brandGreen,
+  },
+  recapTitle: {
+    fontFamily: FontFamily.bold,
+    fontSize: 20,
+    color: Palette.white,
+  },
+  recapSub: {
+    fontFamily: FontFamily.regular,
+    fontSize: 12.5,
+    lineHeight: 18,
+    color: 'rgba(255,255,255,0.8)',
+  },
+  recapFooterRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    gap: Spacing.sm,
+  },
+  recapSpotlightPills: {
+    flex: 1,
+    flexDirection: 'row',
+    flexWrap: 'wrap',
+    gap: 6,
+  },
+  spotlightChip: {
+    backgroundColor: 'rgba(255,255,255,0.12)',
+    paddingHorizontal: 10,
+    paddingVertical: 5,
+    borderRadius: Radii.pill,
+    maxWidth: '100%',
+  },
+  spotlightChipText: {
+    fontFamily: FontFamily.medium,
+    fontSize: 11.5,
+    color: Palette.white,
+  },
+  playRecapBtn: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 4,
+    backgroundColor: Palette.brandGreen,
+    paddingHorizontal: 13,
+    paddingVertical: 8,
+    borderRadius: Radii.pill,
+  },
+  playRecapText: {
+    fontFamily: FontFamily.bold,
+    fontSize: 12.5,
+    color: '#121212',
   },
   grid: {
     flexDirection: 'row',

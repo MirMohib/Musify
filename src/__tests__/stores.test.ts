@@ -261,4 +261,41 @@ describe('usePlayerStore & useLibraryStore', () => {
     await useLibraryStore.getState().recordPlayed(TRACK_1);
     expect(useLibraryStore.getState().playCountsByTrackId[TRACK_1.id]).toBe(2);
   });
+
+  it('autoplays a similar unseen track at queue end when autoplaySimilar is enabled', async () => {
+    const SIMILAR_TRACK: Track = {
+      id: 'audius:t-sim',
+      sourceId: 'audius',
+      sourceTrackId: 't-sim',
+      title: 'Track One Acoustic',
+      artist: 'Artist A',
+      durationMs: 190000,
+      streamUrl: 'https://example.com/sim.mp3',
+      isDownloadable: true,
+    };
+
+    useLibraryStore.setState((state) => ({
+      tracksById: {
+        ...state.tracksById,
+        [SIMILAR_TRACK.id]: SIMILAR_TRACK,
+      },
+    }));
+
+    await usePlayerStore.getState().playTrack(TRACK_1, [TRACK_1], 'Single Play');
+    await usePlayerStore.getState().next();
+    expect(usePlayerStore.getState().currentTrack?.id).toBe(SIMILAR_TRACK.id);
+    expect(usePlayerStore.getState().queue.map((t) => t.id)).toEqual([
+      TRACK_1.id,
+      SIMILAR_TRACK.id,
+    ]);
+
+    // When autoplaySimilar is disabled, next() pauses at end of queue without adding tracks
+    useSettingsStore.setState({
+      settings: { ...db.DEFAULT_SETTINGS, autoplaySimilar: false },
+    });
+    await usePlayerStore.getState().playTrack(TRACK_1, [TRACK_1], 'Stop At End');
+    await usePlayerStore.getState().next();
+    expect(usePlayerStore.getState().isPlaying).toBe(false);
+    expect(usePlayerStore.getState().queue.map((t) => t.id)).toEqual([TRACK_1.id]);
+  });
 });

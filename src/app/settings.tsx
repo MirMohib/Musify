@@ -232,6 +232,14 @@ export default function SettingsScreen() {
       onPress: () => updateSettings({ explicitContent: !settings.explicitContent }),
     },
     {
+      label: 'Autoplay Similar Songs',
+      value: 'Keep Endless Mix playing when queue ends',
+      toggle: true,
+      toggleValue: settings.autoplaySimilar,
+      onToggle: (v) => updateSettings({ autoplaySimilar: v }),
+      onPress: () => updateSettings({ autoplaySimilar: !settings.autoplaySimilar }),
+    },
+    {
       label: 'Custom Audio Server',
       value: settings.customApiUrl
         ? `${settings.customApiUrl} · ${settings.customApiDownloadable ? 'Downloads on' : 'Stream only'}`

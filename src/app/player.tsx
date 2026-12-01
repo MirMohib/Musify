@@ -17,6 +17,7 @@ import { ArtworkColorSampler } from '@/components/ArtworkColorSampler';
 import { AddToPlaylistModal } from '@/components/PlaylistModal';
 import { SeekSlider } from '@/components/SeekSlider';
 import { SleepTimerSheet } from '@/components/SleepTimerSheet';
+import { SyncedLyricsCard } from '@/components/SyncedLyricsCard';
 import { TrackArtwork } from '@/components/TrackArtwork';
 import { FontFamily, Palette, Radii, Shadows, Spacing } from '@/constants/theme';
 import { isTrackDownloadable } from '@/services/sources/sourceRegistry';
@@ -300,6 +301,13 @@ export default function FullPlayerScreen() {
             </Pressable>
           </View>
         </View>
+
+        {/* Real-time synced lyrics card powered by LRCLIB */}
+        <SyncedLyricsCard
+          track={currentTrack}
+          cardBg={gradient.cardBg}
+          backdropColor={gradient.top}
+        />
 
         {/* About the artist card (dynamic artwork & artist data) */}
         <Pressable
