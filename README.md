@@ -9,7 +9,6 @@ Offline-first, cross-platform music streaming and local audio player built with 
   - **Audius** (trending & search, no API key required)
   - **HearThis.at** (popular mixes & search, respects per-track download flags)
   - **Internet Archive** (public-domain & Creative Commons audio)
-  - **Radio Browser** (live global internet radio streams)
   - **Jamendo** (optional via `EXPO_PUBLIC_JAMENDO_CLIENT_ID` in `.env`)
   - **Custom Audio Server** (configurable in Settings: `/search?q=`, `/trending`, `/tracks/:id`, `/stream/:id`)
 - **Offline Downloads** ([downloadManager.ts](src/services/downloads/downloadManager.ts)):

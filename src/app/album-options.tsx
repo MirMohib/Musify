@@ -25,7 +25,6 @@ export default function AlbumOptionsScreen() {
   const tracksById = useLibraryStore((s) => s.tracksById);
   const likeAllTracks = useLibraryStore((s) => s.likeAllTracks);
   const addToQueue = usePlayerStore((s) => s.addToQueue);
-  const playTrack = usePlayerStore((s) => s.playTrack);
   const downloadTrack = useDownloadStore((s) => s.downloadTrack);
 
   const tracks = useMemo(() => {
@@ -101,16 +100,6 @@ export default function AlbumOptionsScreen() {
           addToQueue(t);
         }
         router.back();
-      },
-    },
-    {
-      icon: 'radio-outline',
-      label: 'Go to radio',
-      onPress: async () => {
-        if (tracks[0]) {
-          await playTrack(tracks[0], tracks, `${albumTitle} Radio`);
-        }
-        router.replace('/queue');
       },
     },
   ];

@@ -93,7 +93,6 @@ const EMPTY_FEED: DiscoveryFeed = {
   jamendoTracks: [],
   archiveTracks: [],
   hearthisTracks: [],
-  radioTracks: [],
   customTracks: [],
   recommendedTracks: [],
   allTracks: [],
@@ -269,7 +268,6 @@ export const useLibraryStore = create<LibraryState>((set, get) => ({
           jamendoTracks: clearList(state.discoveryFeed.jamendoTracks),
           archiveTracks: clearList(state.discoveryFeed.archiveTracks),
           hearthisTracks: clearList(state.discoveryFeed.hearthisTracks),
-          radioTracks: clearList(state.discoveryFeed.radioTracks),
           customTracks: clearList(state.discoveryFeed.customTracks),
           recommendedTracks: clearList(state.discoveryFeed.recommendedTracks),
           allTracks: clearList(state.discoveryFeed.allTracks),
@@ -296,9 +294,6 @@ export const useLibraryStore = create<LibraryState>((set, get) => ({
           t.id === trackId ? { ...t, dominantColor } : t
         ),
         hearthisTracks: state.discoveryFeed.hearthisTracks.map((t) =>
-          t.id === trackId ? { ...t, dominantColor } : t
-        ),
-        radioTracks: state.discoveryFeed.radioTracks.map((t) =>
           t.id === trackId ? { ...t, dominantColor } : t
         ),
         customTracks: state.discoveryFeed.customTracks.map((t) =>
@@ -364,7 +359,6 @@ export const useLibraryStore = create<LibraryState>((set, get) => ({
         jamendoTracks: withoutHidden(state.discoveryFeed.jamendoTracks),
         archiveTracks: withoutHidden(state.discoveryFeed.archiveTracks),
         hearthisTracks: withoutHidden(state.discoveryFeed.hearthisTracks),
-        radioTracks: withoutHidden(state.discoveryFeed.radioTracks),
         customTracks: withoutHidden(state.discoveryFeed.customTracks),
         recommendedTracks: withoutHidden(state.discoveryFeed.recommendedTracks),
         allTracks: withoutHidden(state.discoveryFeed.allTracks),

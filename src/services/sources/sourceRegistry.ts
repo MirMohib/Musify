@@ -1,6 +1,6 @@
 /**
  * Unified MusicSource registry aggregating Local, Audius, Jamendo, Internet Archive,
- * HearThis.at, Radio Browser, and Custom Audio Endpoint.
+ * HearThis.at, and Custom Audio Endpoint.
  * Resolves playable URIs with offline-first priority (downloaded file -> local URI -> stream URL).
  */
 
@@ -12,23 +12,21 @@ import { customApiSourceProvider } from '@/services/sources/customApiSource';
 import { hearthisSourceProvider } from '@/services/sources/hearthisSource';
 import { jamendoSourceProvider } from '@/services/sources/jamendoSource';
 import { localSourceProvider } from '@/services/sources/localSource';
-import { radioSourceProvider } from '@/services/sources/radioSource';
 import type { MusicSourceProvider } from '@/services/sources/types';
 import { upsertTracks } from '@/services/storage/database';
 import type { AppSettings, DownloadRecord, MusicSourceId, Track } from '@/types/music';
 
-const PROVIDERS: Record<Exclude<MusicSourceId, 'seeded'>, MusicSourceProvider> = {
+const PROVIDERS: Record<Exclude<MusicSourceId, 'seeded' | 'radio'>, MusicSourceProvider> = {
   local: localSourceProvider,
   audius: audiusSourceProvider,
   jamendo: jamendoSourceProvider,
   archive: archiveSourceProvider,
   hearthis: hearthisSourceProvider,
-  radio: radioSourceProvider,
   custom: customApiSourceProvider,
 };
 
 export function getProvider(sourceId: MusicSourceId): MusicSourceProvider | null {
-  if (sourceId === 'seeded') return null;
+  if (sourceId === 'seeded' || sourceId === 'radio') return null;
   return PROVIDERS[sourceId] ?? null;
 }
 
@@ -108,9 +106,9 @@ export function filterVisibleTracks(
 ): Track[] {
   const hiddenSet = options?.hiddenTrackIds?.length ? new Set(options.hiddenTrackIds) : null;
   const allowExplicit = options?.explicitContent ?? true;
-  if (!hiddenSet && allowExplicit) return tracks;
 
   return tracks.filter((t) => {
+    if (t.sourceId === 'radio') return false;
     if (hiddenSet?.has(t.id)) return false;
     if (!allowExplicit && t.explicit) return false;
     return true;
@@ -185,7 +183,6 @@ export interface DiscoveryFeed {
   jamendoTracks: Track[];
   archiveTracks: Track[];
   hearthisTracks: Track[];
-  radioTracks: Track[];
   customTracks: Track[];
   recommendedTracks: Track[];
   allTracks: Track[];
@@ -203,7 +200,6 @@ export async function fetchDiscoveryFeed(
     jamendoTracks,
     archiveTracks,
     hearthisTracks,
-    radioTracks,
     customTracks,
     genreMatches,
   ] = await Promise.all([
@@ -218,9 +214,6 @@ export async function fetchDiscoveryFeed(
       : Promise.resolve([]),
     hearthisSourceProvider.getTrending
       ? hearthisSourceProvider.getTrending(limitSecondary).catch(() => [])
-      : Promise.resolve([]),
-    radioSourceProvider.getTrending
-      ? radioSourceProvider.getTrending(filterOptions?.dataSaver ? 4 : 6).catch(() => [])
       : Promise.resolve([]),
     customApiSourceProvider.isConfigured() && customApiSourceProvider.getTrending
       ? customApiSourceProvider.getTrending(limitMain).catch(() => [])
@@ -237,7 +230,6 @@ export async function fetchDiscoveryFeed(
   const fJamendo = filter(jamendoTracks);
   const fArchive = filter(archiveTracks);
   const fHearthis = filter(hearthisTracks);
-  const fRadio = filter(radioTracks);
   const fCustom = filter(customTracks);
 
   // Merge explicit search hits for user's top picked genre with matching genres in trending
@@ -262,7 +254,7 @@ export async function fetchDiscoveryFeed(
   }
 
   const dedupAllMap = new Map<string, Track>();
-  for (const t of [...fCustom, ...fAudius, ...fHearthis, ...fJamendo, ...fArchive, ...fRadio, ...fRecommended]) {
+  for (const t of [...fCustom, ...fAudius, ...fHearthis, ...fJamendo, ...fArchive, ...fRecommended]) {
     if (!dedupAllMap.has(t.id)) dedupAllMap.set(t.id, t);
   }
   const allTracks = Array.from(dedupAllMap.values());
@@ -275,7 +267,6 @@ export async function fetchDiscoveryFeed(
     jamendoTracks: fJamendo,
     archiveTracks: fArchive,
     hearthisTracks: fHearthis,
-    radioTracks: fRadio,
     customTracks: fCustom,
     recommendedTracks: fRecommended.slice(0, 12),
     allTracks,

@@ -6,7 +6,6 @@ import { customApiSourceProvider, mapCustomTrack } from '@/services/sources/cust
 import { hearthisSourceProvider, mapHearThisTrack } from '@/services/sources/hearthisSource';
 import { jamendoSourceProvider } from '@/services/sources/jamendoSource';
 import { parseFilenameMetadata, scanDeviceAudio } from '@/services/sources/localSource';
-import { mapRadioStation, radioSourceProvider } from '@/services/sources/radioSource';
 import { fetchDiscoveryFeed, filterVisibleTracks } from '@/services/sources/sourceRegistry';
 import { DEFAULT_SETTINGS } from '@/services/storage/database';
 import { useSettingsStore } from '@/store/useSettingsStore';
@@ -200,27 +199,6 @@ describe('music source mappers & local scanner', () => {
     });
   });
 
-  describe('Radio Browser mapper & provider', () => {
-    it('maps stations as live stream-only tracks with isDownloadable=false', () => {
-      const station = mapRadioStation({
-        stationuuid: 'st-001',
-        name: 'SomaFM Groove Salad',
-        url: 'http://ice.somafm.com/groovesalad',
-        url_resolved: 'https://ice2.somafm.com/groovesalad-128-mp3',
-        favicon: 'https://somafm.com/img/groovesalad.png',
-        country: 'USA',
-        tags: 'ambient, chillout',
-      });
-
-      expect(station.id).toBe('radio:st-001');
-      expect(station.sourceId).toBe('radio');
-      expect(station.artist).toBe('USA · ambient');
-      expect(station.streamUrl).toBe('https://ice2.somafm.com/groovesalad-128-mp3');
-      expect(station.isDownloadable).toBe(false);
-      expect(radioSourceProvider.isDownloadable(station)).toBe(false);
-    });
-  });
-
   describe('Custom Audio API provider', () => {
     const originalFetch = global.fetch;
 
@@ -349,13 +327,14 @@ describe('music source mappers & local scanner', () => {
       expect(archiveTrack.durationMs).toBe(0);
     });
 
-    it('filters hidden and explicit tracks cleanly', () => {
+    it('filters hidden, explicit, and legacy radio tracks cleanly', () => {
       const clean = mapArchiveDoc({ identifier: 'clean' });
       const explicitTrack = { ...mapArchiveDoc({ identifier: 'exp' }), explicit: true };
       const hidden = mapArchiveDoc({ identifier: 'hid' });
+      const legacyRadio = { ...mapArchiveDoc({ identifier: 'rad' }), id: 'radio:rad', sourceId: 'radio' as const };
 
       expect(
-        filterVisibleTracks([clean, explicitTrack, hidden], {
+        filterVisibleTracks([clean, explicitTrack, hidden, legacyRadio], {
           explicitContent: false,
           hiddenTrackIds: [hidden.id],
         }).map((t) => t.id)

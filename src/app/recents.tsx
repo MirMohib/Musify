@@ -67,7 +67,7 @@ export default function RecentsScreen() {
           <Ionicons name="time-outline" size={44} color={theme.textSecondary} />
           <Text style={[styles.emptyTitle, { color: theme.text }]}>Nothing played recently</Text>
           <Text style={[styles.emptySub, { color: theme.textSecondary }]}>
-            Tracks, mixes, and radio stations you listen to will show up here.
+            Tracks and mixes you listen to will show up here.
           </Text>
         </View>
       ) : (

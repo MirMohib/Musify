@@ -41,7 +41,6 @@ export default function TrackOptionsScreen() {
   const repeatMode = usePlayerStore((s) => s.repeatMode);
   const sleepTimerMode = usePlayerStore((s) => s.sleepTimerMode);
   const addToQueue = usePlayerStore((s) => s.addToQueue);
-  const playTrack = usePlayerStore((s) => s.playTrack);
   const cycleRepeatMode = usePlayerStore((s) => s.cycleRepeatMode);
 
   const downloads = useDownloadStore((s) => s.downloads);
@@ -141,15 +140,6 @@ export default function TrackOptionsScreen() {
       label: 'Share',
       onPress: () =>
         router.replace({ pathname: '/share', params: { trackId: track.id } }),
-    },
-    {
-      icon: 'radio-outline',
-      label: 'Go to radio',
-      onPress: async () => {
-        const all = Object.values(tracksById).slice(0, 8);
-        await playTrack(track, [track, ...all.filter((t) => t.id !== track.id)], `${track.title} Radio`);
-        router.replace('/queue');
-      },
     },
     {
       icon: 'disc-outline',

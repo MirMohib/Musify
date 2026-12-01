@@ -324,7 +324,6 @@ export default function HomeScreen() {
 
   const effectiveFilter: HomeFilter = offlineOnly ? 'offline' : activeFilter;
   const showMusic = effectiveFilter === 'all' || effectiveFilter === 'music';
-  const showRadio = effectiveFilter === 'all';
   const showOffline = effectiveFilter === 'all' || effectiveFilter === 'offline';
 
   return (
@@ -441,8 +440,6 @@ export default function HomeScreen() {
       {showMusic && renderCardShelf('Jump back in', recentTracks, 'Jump back in')}
 
       {showMusic && renderCardShelf('Free & Downloadable (CC)', ccTracks, 'Free Creative Commons')}
-
-      {showRadio && renderCardShelf('Live Global Radio', discoveryFeed.radioTracks, 'Live Radio')}
 
       {showOffline && (
         offlinePool.length > 0 ? (
