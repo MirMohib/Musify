@@ -6,7 +6,7 @@ import { customApiSourceProvider, mapCustomTrack } from '@/services/sources/cust
 import { hearthisSourceProvider, mapHearThisTrack } from '@/services/sources/hearthisSource';
 import { jamendoSourceProvider } from '@/services/sources/jamendoSource';
 import { parseFilenameMetadata, scanDeviceAudio } from '@/services/sources/localSource';
-import { fetchDiscoveryFeed, filterVisibleTracks } from '@/services/sources/sourceRegistry';
+import { fetchDiscoveryFeed, filterVisibleTracks, rankSearchResults } from '@/services/sources/sourceRegistry';
 import { DEFAULT_SETTINGS } from '@/services/storage/database';
 import { useSettingsStore } from '@/store/useSettingsStore';
 
@@ -360,6 +360,28 @@ describe('music source mappers & local scanner', () => {
 
       const feed = await fetchDiscoveryFeed({ favoriteGenres: ['Synthwave'] });
       expect(feed.recommendedTracks.some((t) => t.id === 'audius:rec-1')).toBe(true);
+    });
+
+    it('ranks exact matches and Custom Server results first in rankSearchResults', () => {
+      const unrelatedAudius = {
+        ...mapCustomTrack({ id: 'a1', title: '25 Sub 11.01', artist: 'Kara Hasan' }, 'https://x', false),
+        id: 'audius:a1',
+        sourceId: 'audius' as const,
+      };
+      const exactAudius = {
+        ...unrelatedAudius,
+        id: 'audius:a2',
+        title: 'Khasara',
+        artist: 'Other Artist',
+      };
+      const exactCustom = mapCustomTrack(
+        { id: 'c1', title: 'Khasara', artist: 'Abdul Hannan' },
+        'https://media.local/api',
+        true
+      );
+
+      const ranked = rankSearchResults([unrelatedAudius, exactAudius, exactCustom], 'Khasara');
+      expect(ranked.map((t) => t.id)).toEqual(['custom:c1', 'audius:a2', 'audius:a1']);
     });
   });
 });

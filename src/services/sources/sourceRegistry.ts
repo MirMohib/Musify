@@ -120,6 +120,65 @@ export interface UnifiedSearchOutput {
   errors: { sourceId: MusicSourceId; message: string }[];
 }
 
+function normalizeSearchText(value?: string): string {
+  return (value ?? '')
+    .toLowerCase()
+    .replace(/\([^)]*\)|\[[^\]]*\]/g, ' ')
+    .replace(/[^a-z0-9\s]/g, ' ')
+    .replace(/\s+/g, ' ')
+    .trim();
+}
+
+/** Ranks search results by exact title/artist match first, with Custom Server and Local priority. */
+export function rankSearchResults(tracks: Track[], query: string): Track[] {
+  const normQuery = normalizeSearchText(query);
+  if (!normQuery) return tracks;
+
+  const queryTokens = normQuery.split(' ').filter((tok) => tok.length >= 2);
+  const seenIds = new Set<string>();
+  const scored: { track: Track; score: number; index: number }[] = [];
+
+  tracks.forEach((track, index) => {
+    if (seenIds.has(track.id)) return;
+    seenIds.add(track.id);
+
+    const normTitle = normalizeSearchText(track.title);
+    const normArtist = normalizeSearchText(track.artist);
+    let score = 0;
+
+    if (normTitle === normQuery) {
+      score += 40;
+    } else if (normTitle.startsWith(normQuery)) {
+      score += 26;
+    } else if (normTitle.includes(normQuery)) {
+      score += 18;
+    }
+
+    if (normArtist === normQuery) {
+      score += 28;
+    } else if (normArtist.includes(normQuery)) {
+      score += 16;
+    }
+
+    if (queryTokens.length > 0) {
+      const combined = `${normTitle} ${normArtist}`;
+      const matched = queryTokens.filter((tok) => combined.includes(tok)).length;
+      score += Math.round((matched / queryTokens.length) * 14);
+    }
+
+    if (track.sourceId === 'custom') {
+      score += 12;
+    } else if (track.sourceId === 'local') {
+      score += 6;
+    }
+
+    scored.push({ track, score, index });
+  });
+
+  scored.sort((a, b) => b.score - a.score || a.index - b.index);
+  return scored.map((entry) => entry.track);
+}
+
 /**
  * Searches across all enabled music sources in parallel.
  * When offlineOnly is true, only searches local device & cached/downloaded tracks.
@@ -169,7 +228,7 @@ export async function searchAllSources(
     }
   }
 
-  const filtered = filterVisibleTracks(merged, filterOptions);
+  const filtered = rankSearchResults(filterVisibleTracks(merged, filterOptions), q);
 
   if (filtered.length > 0) {
     upsertTracks(filtered).catch(() => {});
