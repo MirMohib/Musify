@@ -16,14 +16,23 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { MusifyLogo } from '@/components/MusifyLogo';
 import { FigmaAssets } from '@/constants/figmaAssets';
-import { FontFamily, Palette, Radii } from '@/constants/theme';
+import { FontFamily, Palette, Radii, Spacing } from '@/constants/theme';
+import { useIsDesktop } from '@/hooks/useIsDesktop';
 import { importLibraryBackupFromFile } from '@/services/storage/backup';
 import { useLibraryStore } from '@/store/useLibraryStore';
 import { useSettingsStore } from '@/store/useSettingsStore';
 
+const HERO_TILES = [
+  { key: 't1', source: FigmaAssets.popDisc, rotate: '-10deg' },
+  { key: 't2', source: FigmaAssets.artistLana, rotate: '6deg' },
+  { key: 't3', source: FigmaAssets.album1, rotate: '-6deg' },
+  { key: 't4', source: FigmaAssets.artistMarvin, rotate: '9deg' },
+];
+
 export default function StartScreen() {
   const router = useRouter();
   const insets = useSafeAreaInsets();
+  const { isDesktop } = useIsDesktop();
   const completeOnboarding = useSettingsStore((s) => s.completeOnboarding);
   const refreshDiscovery = useLibraryStore((s) => s.refreshDiscovery);
   const [restoring, setRestoring] = useState(false);
@@ -62,71 +71,96 @@ export default function StartScreen() {
 
   return (
     <View style={styles.root}>
+      <LinearGradient
+        colors={['rgba(29, 185, 84, 0.22)', 'rgba(16, 24, 20, 0.85)', Palette.bgDarkest]}
+        locations={[0, 0.45, 1]}
+        style={StyleSheet.absoluteFill}
+      />
+
       <ScrollView
         contentContainerStyle={[
           styles.scrollContent,
-          { paddingBottom: Math.max(insets.bottom, 28) },
+          {
+            paddingTop: Math.max(insets.top, 28),
+            paddingBottom: Math.max(insets.bottom, 28),
+          },
+          isDesktop && styles.scrollContentDesktop,
         ]}
         bounces={false}
         showsVerticalScrollIndicator={false}
       >
-        <View style={styles.heroWrap}>
-          <Image
-            source={FigmaAssets.startHero}
-            style={styles.heroImage}
-            contentFit="cover"
-          />
-          <LinearGradient
-            colors={['rgba(18,18,18,0.05)', 'rgba(18,18,18,0.65)', Palette.bgDarkest]}
-            locations={[0.15, 0.7, 1]}
-            style={StyleSheet.absoluteFill}
-          />
-          <View style={styles.logoWrap}>
-            <MusifyLogo size={54} circleColor={Palette.white} waveColor={Palette.bgDarkest} />
+        <View style={[styles.cardShell, isDesktop && styles.cardShellDesktop]}>
+          <View style={[styles.heroWrap, isDesktop && { height: 270 }]}>
+            <View style={styles.mosaicRow}>
+              {HERO_TILES.map((tile) => (
+                <View
+                  key={tile.key}
+                  style={[
+                    styles.mosaicTile,
+                    { transform: [{ rotate: tile.rotate }] },
+                  ]}
+                >
+                  <Image source={tile.source} style={styles.mosaicImg} contentFit="cover" />
+                </View>
+              ))}
+            </View>
+
+            <LinearGradient
+              colors={['rgba(18,18,18,0.1)', 'rgba(18,18,18,0.78)', Palette.bgDarkest]}
+              locations={[0.1, 0.68, 1]}
+              style={StyleSheet.absoluteFill}
+            />
+
+            <View style={styles.logoCenter}>
+              <View style={styles.logoGlowRing}>
+                <MusifyLogo size={72} />
+              </View>
+              <Text style={styles.brandTitle}>Musify</Text>
+            </View>
           </View>
-        </View>
 
-        <View style={styles.body}>
-          <Text style={styles.headline}>
-            Your Music.{'\n'}Free &amp; Offline-First.
-          </Text>
-          <Text style={styles.subtitle}>
-            Stream Creative Commons &amp; open music, play local device audio, and keep your library on your device—no account required.
-          </Text>
-
-          <Pressable
-            onPress={() => router.push('/onboarding/signup')}
-            style={({ pressed }) => [styles.primaryBtn, pressed && { opacity: 0.85 }]}
-          >
-            <Text style={styles.primaryBtnText}>Set up profile</Text>
-          </Pressable>
-
-          <Pressable
-            onPress={handleRestoreBackup}
-            disabled={restoring}
-            style={({ pressed }) => [styles.outlineBtn, pressed && { opacity: 0.75 }]}
-          >
-            {restoring ? (
-              <ActivityIndicator size="small" color={Palette.offWhite} style={styles.btnIcon} />
-            ) : (
-              <Ionicons
-                name="cloud-upload-outline"
-                size={19}
-                color={Palette.offWhite}
-                style={styles.btnIcon}
-              />
-            )}
-            <Text style={styles.outlineBtnText}>
-              {restoring ? 'Restoring backup...' : 'Restore from backup'}
+          <View style={styles.body}>
+            <Text style={styles.headline}>
+              Your Music.{'\n'}Free &amp; Offline-First.
             </Text>
-          </Pressable>
+            <Text style={styles.subtitle}>
+              Stream custom &amp; open music sources, play local audio files, and keep your entire collection private on your device—no account required.
+            </Text>
 
-          <Pressable
-            onPress={handleGuest}
-            style={({ pressed }) => [styles.guestBtn, pressed && { opacity: 0.7 }]}
-          >
-            <Text style={styles.guestText}>Skip &amp; continue as Guest</Text>
-          </Pressable>
+            <Pressable
+              onPress={() => router.push('/onboarding/signup')}
+              style={({ pressed }) => [styles.primaryBtn, pressed && { opacity: 0.86 }]}
+            >
+              <Text style={styles.primaryBtnText}>Set up profile</Text>
+            </Pressable>
+
+            <Pressable
+              onPress={handleRestoreBackup}
+              disabled={restoring}
+              style={({ pressed }) => [styles.outlineBtn, pressed && { opacity: 0.75 }]}
+            >
+              {restoring ? (
+                <ActivityIndicator size="small" color={Palette.offWhite} style={styles.btnIcon} />
+              ) : (
+                <Ionicons
+                  name="cloud-upload-outline"
+                  size={19}
+                  color={Palette.offWhite}
+                  style={styles.btnIcon}
+                />
+              )}
+              <Text style={styles.outlineBtnText}>
+                {restoring ? 'Restoring backup...' : 'Restore from backup'}
+              </Text>
+            </Pressable>
+
+            <Pressable
+              onPress={handleGuest}
+              style={({ pressed }) => [styles.guestBtn, pressed && { opacity: 0.7 }]}
+            >
+              <Text style={styles.guestText}>Skip &amp; continue as Guest</Text>
+            </Pressable>
+          </View>
         </View>
       </ScrollView>
     </View>
@@ -140,32 +174,81 @@ const styles = StyleSheet.create({
   },
   scrollContent: {
     flexGrow: 1,
+    justifyContent: 'center',
+  },
+  scrollContentDesktop: {
+    alignItems: 'center',
+    paddingHorizontal: Spacing.xl,
+  },
+  cardShell: {
+    width: '100%',
+  },
+  cardShellDesktop: {
+    maxWidth: 460,
+    backgroundColor: '#14141A',
+    borderRadius: 24,
+    borderWidth: 1,
+    borderColor: 'rgba(255,255,255,0.09)',
+    overflow: 'hidden',
+    paddingBottom: Spacing.lg,
   },
   heroWrap: {
-    height: 410,
+    height: 320,
     width: '100%',
     position: 'relative',
     justifyContent: 'flex-end',
     alignItems: 'center',
+    overflow: 'hidden',
   },
-  heroImage: {
-    ...StyleSheet.absoluteFill,
+  mosaicRow: {
+    position: 'absolute',
+    top: 28,
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: 14,
+    opacity: 0.62,
   },
-  logoWrap: {
-    marginBottom: 8,
-    zIndex: 2,
+  mosaicTile: {
+    width: 92,
+    height: 92,
+    borderRadius: 14,
+    overflow: 'hidden',
+    backgroundColor: '#1E1E26',
+  },
+  mosaicImg: {
+    width: '100%',
+    height: '100%',
+  },
+  logoCenter: {
+    alignItems: 'center',
+    marginBottom: 14,
+    gap: 10,
+  },
+  logoGlowRing: {
+    padding: 8,
+    borderRadius: 50,
+    backgroundColor: 'rgba(176, 249, 21, 0.12)',
+    borderWidth: 1,
+    borderColor: 'rgba(176, 249, 21, 0.25)',
+  },
+  brandTitle: {
+    fontFamily: FontFamily.bold,
+    fontSize: 22,
+    color: Palette.white,
+    letterSpacing: -0.5,
   },
   body: {
     paddingHorizontal: 32,
     alignItems: 'center',
-    paddingTop: 6,
   },
   headline: {
     fontFamily: FontFamily.bold,
     fontSize: 28,
-    lineHeight: 35,
+    lineHeight: 36,
     color: Palette.white,
     textAlign: 'center',
+    letterSpacing: -0.6,
     marginBottom: 12,
   },
   subtitle: {
@@ -174,7 +257,7 @@ const styles = StyleSheet.create({
     lineHeight: 20,
     color: Palette.mutedText,
     textAlign: 'center',
-    marginBottom: 28,
+    marginBottom: 26,
   },
   primaryBtn: {
     width: '100%',
@@ -188,20 +271,20 @@ const styles = StyleSheet.create({
   primaryBtnText: {
     fontFamily: FontFamily.bold,
     fontSize: 16,
-    color: '#000000',
+    color: '#0A0A0E',
   },
   outlineBtn: {
     width: '100%',
     height: 49,
     borderRadius: Radii.pill,
-    backgroundColor: Palette.bgDarkest,
-    borderWidth: 0.8,
-    borderColor: 'rgba(255,255,255,0.65)',
+    borderWidth: 1,
+    borderColor: 'rgba(255,255,255,0.28)',
+    backgroundColor: 'rgba(255,255,255,0.04)',
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'center',
+    paddingHorizontal: 20,
     marginBottom: 12,
-    position: 'relative',
   },
   btnIcon: {
     position: 'absolute',
@@ -209,17 +292,17 @@ const styles = StyleSheet.create({
   },
   outlineBtnText: {
     fontFamily: FontFamily.bold,
-    fontSize: 15.5,
+    fontSize: 15,
     color: Palette.offWhite,
   },
   guestBtn: {
-    marginTop: 10,
+    marginTop: 8,
     paddingVertical: 10,
     paddingHorizontal: 20,
   },
   guestText: {
-    fontFamily: FontFamily.semiBold,
-    fontSize: 14,
+    fontFamily: FontFamily.bold,
+    fontSize: 14.5,
     color: Palette.mutedText,
   },
 });

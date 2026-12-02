@@ -1,10 +1,9 @@
 /**
- * Local static image assets downloaded from the Musify Figma design file.
- * Avoids relying on expiring remote Figma asset URLs at runtime.
+ * Local static image assets used for offline genre & onboarding cards.
+ * Avoids relying on expiring remote URLs at runtime.
  */
 
 export const FigmaAssets = {
-  startHero: require('../../assets/images/figma/start-hero.png'),
   wrappedBadge: require('../../assets/images/figma/wrapped-badge.png'),
   topSongs: require('../../assets/images/figma/top-songs.png'),
   artistsRevealed: require('../../assets/images/figma/artists-revealed.png'),

@@ -200,7 +200,7 @@ export default function PlaylistDetailScreen() {
           <Text style={styles.plDesc}>{description}</Text>
 
           <View style={styles.ownerRow}>
-            <MusifyLogo size={20} circleColor={Palette.brandGreen} waveColor="#121212" />
+            <MusifyLogo size={20} />
             <Text style={styles.ownerText}>{owner}</Text>
           </View>
 
