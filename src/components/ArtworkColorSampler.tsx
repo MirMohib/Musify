@@ -6,6 +6,11 @@ import { useLibraryStore } from '@/store/useLibraryStore';
 import { usePlayerStore } from '@/store/usePlayerStore';
 import { useSettingsStore } from '@/store/useSettingsStore';
 import { normalizeHex, selectDominantColorFromRgbSamples } from '@/utils/colorUtils';
+import {
+  MAX_ARTWORK_BLOB_BYTES,
+  sanitizeMediaUri,
+  setBoundedCache,
+} from '@/utils/security';
 import type { Track } from '@/types/music';
 
 const extractedColorCache = new Map<string, string>();
@@ -42,15 +47,24 @@ window.sampleArtworkDataUrl = function(trackId, dataUrl) {
 </html>`;
 
 async function fetchImageAsDataUrl(uri: string): Promise<string | null> {
-  if (uri.startsWith('data:')) return uri;
+  const safeUri = sanitizeMediaUri(uri, { allowLocal: true });
+  if (!safeUri) return null;
+  if (safeUri.startsWith('data:')) return safeUri;
   if (typeof fetch !== 'function' || typeof FileReader === 'undefined') return null;
 
   const controller = new AbortController();
   const timeout = setTimeout(() => controller.abort(), 6000);
   try {
-    const res = await fetch(uri, { signal: controller.signal });
+    const res = await fetch(safeUri, { signal: controller.signal });
     if (!res.ok) return null;
     const blob = await res.blob();
+    if (
+      blob.size <= 0 ||
+      blob.size > MAX_ARTWORK_BLOB_BYTES ||
+      blob.type.toLowerCase().includes('svg')
+    ) {
+      return null;
+    }
     return await new Promise<string | null>((resolve) => {
       const reader = new FileReader();
       reader.onloadend = () => {
@@ -126,7 +140,7 @@ export const ArtworkColorSampler = React.memo(function ArtworkColorSampler({
               }
               const hex = selectDominantColorFromRgbSamples(samples);
               if (hex) {
-                extractedColorCache.set(uri!, hex);
+                setBoundedCache(extractedColorCache, uri!, hex, 250);
                 updatePlayerColor(trackId!, hex);
                 updateLibraryColor(trackId!, hex).catch(() => {});
               }
@@ -170,7 +184,7 @@ export const ArtworkColorSampler = React.memo(function ArtworkColorSampler({
       if (!payload.trackId || !Array.isArray(payload.samples)) return;
       const hex = normalizeHex(selectDominantColorFromRgbSamples(payload.samples));
       if (!hex) return;
-      if (uri) extractedColorCache.set(uri, hex);
+      if (uri) setBoundedCache(extractedColorCache, uri, hex, 250);
       updatePlayerColor(payload.trackId, hex);
       updateLibraryColor(payload.trackId, hex).catch(() => {});
     } catch {
@@ -183,7 +197,12 @@ export const ArtworkColorSampler = React.memo(function ArtworkColorSampler({
       <WebView<Record<string, unknown>>
         ref={webViewRef}
         source={{ html: SAMPLER_HTML }}
-        originWhitelist={['*']}
+        originWhitelist={['about:blank']}
+        onShouldStartLoadWithRequest={(req) => req.url.startsWith('about:blank')}
+        allowFileAccess={false}
+        allowUniversalAccessFromFileURLs={false}
+        mixedContentMode="never"
+        incognito
         javaScriptEnabled
         onLoadEnd={() => setWebViewReady(true)}
         onMessage={handleMessage}

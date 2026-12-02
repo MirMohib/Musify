@@ -6,6 +6,7 @@
 
 import type { MusicSourceProvider } from '@/services/sources/types';
 import type { Track } from '@/types/music';
+import { sanitizeCustomApiBaseUrl, sanitizeHttpUrl } from '@/utils/security';
 
 const APP_NAME = 'Musify';
 const FALLBACK_HOST = 'https://discoveryprovider.audius.co';
@@ -31,11 +32,16 @@ async function getDiscoveryHost(): Promise<string> {
   try {
     const res = await fetchWithTimeout('https://api.audius.co', 5000);
     if (res.ok) {
-      const json = (await res.json()) as { data?: string[] };
-      if (json.data?.length) {
-        cachedHost = json.data[0];
-        cachedHostAt = Date.now();
-        return cachedHost;
+      const json = (await res.json()) as { data?: unknown[] };
+      if (Array.isArray(json.data)) {
+        for (const entry of json.data) {
+          const clean = sanitizeCustomApiBaseUrl(entry);
+          if (clean && clean.startsWith('https://')) {
+            cachedHost = clean;
+            cachedHostAt = Date.now();
+            return cachedHost;
+          }
+        }
       }
     }
   } catch {
@@ -65,8 +71,9 @@ export interface AudiusTrackDto {
 }
 
 export function mapAudiusTrack(item: AudiusTrackDto, host: string): Track {
-  const artworkUrl =
-    item.artwork?.['480x480'] ?? item.artwork?.['1000x1000'] ?? item.artwork?.['150x150'];
+  const artworkUrl = sanitizeHttpUrl(
+    item.artwork?.['480x480'] ?? item.artwork?.['1000x1000'] ?? item.artwork?.['150x150']
+  );
   const downloadable = Boolean(item.is_downloadable || item.downloadable);
   const year = item.release_date ? Number(item.release_date.slice(0, 4)) || undefined : undefined;
   const artistName = item.user?.name || item.user?.handle || 'Audius Artist';

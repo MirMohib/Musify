@@ -14,6 +14,7 @@ import type { MusicSourceProvider } from '@/services/sources/types';
 import { upsertTracks } from '@/services/storage/database';
 import { checkLocalFileExists } from '@/services/storage/localFileUtils';
 import type { AppSettings, DownloadRecord, MusicSourceId, Track } from '@/types/music';
+import { sanitizeHttpUrl, sanitizeMediaUri } from '@/utils/security';
 
 const PROVIDERS: Record<Exclude<MusicSourceId, 'seeded' | 'radio'>, MusicSourceProvider> = {
   local: localSourceProvider,
@@ -49,13 +50,17 @@ export async function resolvePlayableUri(
   downloadRecord?: DownloadRecord
 ): Promise<string> {
   if (downloadRecord?.status === 'completed' && downloadRecord.localUri) {
-    if (checkLocalFileExists(downloadRecord.localUri)) {
-      return downloadRecord.localUri;
+    const safeDownloaded = sanitizeMediaUri(downloadRecord.localUri, { allowLocal: true });
+    if (safeDownloaded && checkLocalFileExists(safeDownloaded)) {
+      return safeDownloaded;
     }
   }
 
   if (track.sourceId === 'local' && track.localUri) {
-    return track.localUri;
+    const safeLocal = sanitizeMediaUri(track.localUri, { allowLocal: true });
+    if (safeLocal) {
+      return safeLocal;
+    }
   }
 
   if (settings.offlineOnly) {
@@ -66,16 +71,17 @@ export async function resolvePlayableUri(
   const provider = getProvider(track.sourceId);
 
   if (provider && (track.sourceId === 'custom' || track.sourceId === 'jamendo')) {
-    const qualityAware = await provider.getStreamUrl(track, effectiveQuality);
+    const qualityAware = sanitizeHttpUrl(await provider.getStreamUrl(track, effectiveQuality));
     if (qualityAware) return qualityAware;
   }
 
-  if (track.streamUrl) {
-    return track.streamUrl;
+  const cleanDirect = sanitizeHttpUrl(track.streamUrl);
+  if (cleanDirect) {
+    return cleanDirect;
   }
 
   if (provider) {
-    const resolved = await provider.getStreamUrl(track, effectiveQuality);
+    const resolved = sanitizeHttpUrl(await provider.getStreamUrl(track, effectiveQuality));
     if (resolved) return resolved;
   }
 

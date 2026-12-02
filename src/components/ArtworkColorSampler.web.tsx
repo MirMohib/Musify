@@ -2,8 +2,10 @@ import React, { useEffect } from 'react';
 
 import { useLibraryStore } from '@/store/useLibraryStore';
 import { usePlayerStore } from '@/store/usePlayerStore';
+import { useSettingsStore } from '@/store/useSettingsStore';
 import type { Track } from '@/types/music';
 import { normalizeHex, selectDominantColorFromRgbSamples } from '@/utils/colorUtils';
+import { sanitizeMediaUri, setBoundedCache } from '@/utils/security';
 
 const extractedColorCache = new Map<string, string>();
 
@@ -18,14 +20,24 @@ interface ArtworkColorSamplerProps {
 export const ArtworkColorSampler = React.memo(function ArtworkColorSampler({
   track,
 }: ArtworkColorSamplerProps) {
-  const artworkUri = track?.localArtworkUri || track?.artworkUrl;
+  const rawArtworkUri = track?.localArtworkUri || track?.artworkUrl;
+  const artworkUri = sanitizeMediaUri(rawArtworkUri, { allowLocal: true });
   const trackId = track?.id;
   const currentColor = track?.dominantColor;
+  const dataSaver = useSettingsStore((s) => s.settings.dataSaver);
+  const offlineOnly = useSettingsStore((s) => s.settings.offlineOnly);
   const updateLibraryColor = useLibraryStore((s) => s.updateTrackColor);
   const updatePlayerColor = usePlayerStore((s) => s.updateTrackColor);
 
+  const skipRemote = Boolean(
+    (dataSaver || offlineOnly) &&
+      artworkUri &&
+      !track?.localArtworkUri &&
+      /^https?:\/\//i.test(artworkUri)
+  );
+
   useEffect(() => {
-    if (!trackId || !artworkUri || typeof document === 'undefined') return;
+    if (!trackId || !artworkUri || skipRemote || typeof document === 'undefined') return;
 
     const cached = extractedColorCache.get(artworkUri);
     if (cached) {
@@ -57,7 +69,7 @@ export const ArtworkColorSampler = React.memo(function ArtworkColorSampler({
         const dominant = selectDominantColorFromRgbSamples(samples);
         if (!dominant) return;
         const normalized = normalizeHex(dominant) ?? dominant;
-        extractedColorCache.set(artworkUri, normalized);
+        setBoundedCache(extractedColorCache, artworkUri, normalized, 250);
         updatePlayerColor(trackId, normalized);
         void updateLibraryColor(trackId, normalized).catch(() => {});
       } catch {
@@ -69,7 +81,7 @@ export const ArtworkColorSampler = React.memo(function ArtworkColorSampler({
     return () => {
       cancelled = true;
     };
-  }, [trackId, artworkUri, currentColor, updateLibraryColor, updatePlayerColor]);
+  }, [trackId, artworkUri, currentColor, skipRemote, updateLibraryColor, updatePlayerColor]);
 
   return null;
 });

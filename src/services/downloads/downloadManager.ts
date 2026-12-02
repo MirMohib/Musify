@@ -16,6 +16,7 @@ import {
   upsertTrack,
 } from '@/services/storage/database';
 import type { AppSettings, DownloadRecord, Track } from '@/types/music';
+import { sanitizeHttpUrl } from '@/utils/security';
 
 const DOWNLOADS_DIR_NAME = 'musify_downloads';
 const ARTWORK_DIR_NAME = 'musify_artwork';
@@ -128,11 +129,12 @@ async function cacheTrackArtwork(
       // re-download below
     }
   }
-  if (!track.artworkUrl) return undefined;
+  const safeArtworkUrl = sanitizeHttpUrl(track.artworkUrl);
+  if (!safeArtworkUrl) return undefined;
 
   try {
     const dir = getArtworkDirectory(location);
-    const lowerUrl = track.artworkUrl.split('?')[0].toLowerCase();
+    const lowerUrl = safeArtworkUrl.split('?')[0].toLowerCase();
     const ext = lowerUrl.endsWith('.png') ? '.png' : lowerUrl.endsWith('.webp') ? '.webp' : '.jpg';
     const artFile = new File(dir, `${sanitizeSlug(track)}${ext}`);
     try {
@@ -140,7 +142,7 @@ async function cacheTrackArtwork(
     } catch {
       // ignore
     }
-    const artTask = new DownloadTask(track.artworkUrl, artFile);
+    const artTask = new DownloadTask(safeArtworkUrl, artFile);
     const saved = await artTask.downloadAsync();
     return saved?.uri ?? undefined;
   } catch {
@@ -193,12 +195,15 @@ async function resolveDownloadUrl(track: Track, settings: AppSettings): Promise<
 
   if (provider && (track.sourceId === 'custom' || track.sourceId === 'jamendo')) {
     const resolved = await provider.getStreamUrl(track, effectiveQuality);
-    if (resolved) return resolved;
+    const cleanResolved = sanitizeHttpUrl(resolved);
+    if (cleanResolved) return cleanResolved;
   }
 
-  if (track.streamUrl) return track.streamUrl;
+  const cleanDirect = sanitizeHttpUrl(track.streamUrl);
+  if (cleanDirect) return cleanDirect;
   if (provider) {
-    return (await provider.getStreamUrl(track, effectiveQuality)) ?? undefined;
+    const fallback = await provider.getStreamUrl(track, effectiveQuality);
+    return sanitizeHttpUrl(fallback);
   }
   return undefined;
 }

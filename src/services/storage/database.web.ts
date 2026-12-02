@@ -4,6 +4,7 @@
  */
 
 import type { AppSettings, DownloadRecord, Playlist, Track, UserProfile } from '@/types/music';
+import { isPlainObject } from '@/utils/security';
 
 export interface RecentSearchItem {
   id: string;
@@ -36,6 +37,25 @@ const STORAGE_KEY = 'musify_web_db_v1';
 let memoryDb: WebDbSnapshot | null = null;
 let loadPromise: Promise<WebDbSnapshot> | null = null;
 let persistTimer: ReturnType<typeof setTimeout> | null = null;
+let unloadHookRegistered = false;
+
+function registerUnloadFlush(): void {
+  if (unloadHookRegistered || typeof window === 'undefined') return;
+  unloadHookRegistered = true;
+  const flushNow = () => {
+    if (!persistTimer || !memoryDb) return;
+    clearTimeout(persistTimer);
+    persistTimer = null;
+    const serialized = JSON.stringify(memoryDb);
+    window.electronAPI?.storage?.save(serialized).catch(() => {});
+  };
+  window.addEventListener('beforeunload', flushNow);
+  window.addEventListener('pagehide', flushNow);
+}
+
+function asSafeMap<T>(value: unknown): Record<string, T> {
+  return isPlainObject(value) ? (value as Record<string, T>) : {};
+}
 
 function createEmptyDb(): WebDbSnapshot {
   return {
@@ -50,6 +70,7 @@ function createEmptyDb(): WebDbSnapshot {
 }
 
 async function ensureSnapshot(): Promise<WebDbSnapshot> {
+  registerUnloadFlush();
   if (memoryDb) return memoryDb;
   if (!loadPromise) {
     loadPromise = (async () => {
@@ -62,11 +83,18 @@ async function ensureSnapshot(): Promise<WebDbSnapshot> {
         }
         if (raw) {
           const parsed = JSON.parse(raw) as Partial<WebDbSnapshot>;
-          memoryDb = {
-            ...createEmptyDb(),
-            ...parsed,
-          };
-          return memoryDb;
+          if (isPlainObject(parsed)) {
+            memoryDb = {
+              tracks: asSafeMap<Track>(parsed.tracks),
+              playlists: asSafeMap<Playlist>(parsed.playlists),
+              liked: asSafeMap<number>(parsed.liked),
+              recentPlays: asSafeMap<RecentEntry>(parsed.recentPlays),
+              downloads: asSafeMap<DownloadRecord>(parsed.downloads),
+              recentSearches: asSafeMap<RecentSearchItem>(parsed.recentSearches),
+              kv: asSafeMap<unknown>(parsed.kv),
+            };
+            return memoryDb;
+          }
         }
       } catch {
         // Corrupted or unavailable storage resets gracefully

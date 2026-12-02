@@ -7,6 +7,18 @@
 import type { MusicSourceProvider } from '@/services/sources/types';
 import type { Track } from '@/types/music';
 
+const ARCHIVE_TIMEOUT_MS = 10000;
+
+async function fetchWithTimeout(url: string, timeoutMs = ARCHIVE_TIMEOUT_MS): Promise<Response> {
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), timeoutMs);
+  try {
+    return await fetch(url, { signal: controller.signal });
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
 export interface ArchiveDoc {
   identifier: string;
   title?: string;
@@ -44,7 +56,7 @@ async function resolveArchiveAudioFile(identifier: string): Promise<{
   durationMs: number;
 }> {
   try {
-    const res = await fetch(`https://archive.org/metadata/${encodeURIComponent(identifier)}`);
+    const res = await fetchWithTimeout(`https://archive.org/metadata/${encodeURIComponent(identifier)}`);
     if (!res.ok) return { streamUrl: null, durationMs: 0 };
     const json = (await res.json()) as { files?: ArchiveFileEntry[] };
     const files = json.files ?? [];
@@ -99,7 +111,7 @@ export const archiveSourceProvider: MusicSourceProvider = {
       `https://archive.org/advancedsearch.php?q=${encodeURIComponent(searchQuery)}` +
       `&fl[]=identifier,title,creator,year,licenseurl&sort[]=downloads+desc&rows=${limit}&page=1&output=json`;
 
-    const res = await fetch(url);
+    const res = await fetchWithTimeout(url);
     if (!res.ok) {
       throw new Error(`Internet Archive search failed (${res.status})`);
     }
@@ -114,7 +126,7 @@ export const archiveSourceProvider: MusicSourceProvider = {
       `https://archive.org/advancedsearch.php?q=${encodeURIComponent(searchQuery)}` +
       `&fl[]=identifier,title,creator,year,licenseurl&sort[]=downloads+desc&rows=${limit}&page=1&output=json`;
 
-    const res = await fetch(url);
+    const res = await fetchWithTimeout(url);
     if (!res.ok) return [];
     const json = (await res.json()) as { response?: { docs?: ArchiveDoc[] } };
     return (json.response?.docs ?? []).map(mapArchiveDoc);

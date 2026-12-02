@@ -12,6 +12,7 @@ import {
   upsertTrack,
 } from '@/services/storage/database';
 import type { AppSettings, DownloadRecord, Track } from '@/types/music';
+import { sanitizeHttpUrl } from '@/utils/security';
 
 type ProgressCallback = (record: DownloadRecord) => void;
 
@@ -49,12 +50,15 @@ async function resolveDownloadUrl(track: Track, settings: AppSettings): Promise<
 
   if (provider && (track.sourceId === 'custom' || track.sourceId === 'jamendo')) {
     const resolved = await provider.getStreamUrl(track, effectiveQuality);
-    if (resolved) return resolved;
+    const cleanResolved = sanitizeHttpUrl(resolved);
+    if (cleanResolved) return cleanResolved;
   }
 
-  if (track.streamUrl) return track.streamUrl;
+  const cleanDirect = sanitizeHttpUrl(track.streamUrl);
+  if (cleanDirect) return cleanDirect;
   if (provider) {
-    return (await provider.getStreamUrl(track, effectiveQuality)) ?? undefined;
+    const fallback = await provider.getStreamUrl(track, effectiveQuality);
+    return sanitizeHttpUrl(fallback);
   }
   return undefined;
 }
@@ -69,9 +73,16 @@ export async function startTrackDownload(
     throw new Error(`"${track.title}" cannot be downloaded per source licensing.`);
   }
 
+  const usedMb = getDownloadedStorageBytes(currentDownloads) / (1024 * 1024);
+  if (usedMb >= settings.maxDownloadStorageMb) {
+    throw new Error(
+      `Download storage limit (${settings.maxDownloadStorageMb} MB) reached. Free up space in Downloads or Settings.`
+    );
+  }
+
   const downloadUrl = await resolveDownloadUrl(track, settings);
   if (!downloadUrl) {
-    throw new Error(`No downloadable URL found for "${track.title}".`);
+    throw new Error(`No safe downloadable URL found for "${track.title}".`);
   }
 
   const now = Date.now();
@@ -90,53 +101,67 @@ export async function startTrackDownload(
   const ext = inferAudioExtensionFromUrlOrMime(downloadUrl);
   const safeBase = `${track.title}_${track.artist}`.replace(/[^a-zA-Z0-9._-]+/g, '_').slice(0, 64);
 
-  if (typeof window !== 'undefined' && window.electronAPI?.downloads) {
-    const result = await window.electronAPI.downloads.downloadTrackFile(
-      downloadUrl,
-      `${safeBase}${ext}`,
-      track.id
-    );
+  try {
+    if (typeof window !== 'undefined' && window.electronAPI?.downloads) {
+      const result = await window.electronAPI.downloads.downloadTrackFile(
+        downloadUrl,
+        `${safeBase}${ext}`,
+        track.id
+      );
+      const done: DownloadRecord = {
+        ...baseRecord,
+        status: 'completed',
+        progress: 1,
+        bytesWritten: toSafeNumber(result.bytesWritten),
+        totalBytes: toSafeNumber(result.totalBytes) || toSafeNumber(result.bytesWritten),
+        localUri: result.localUri,
+        error: undefined,
+        updatedAt: Date.now(),
+      };
+      await upsertDownloadDb(done);
+      await upsertTrack({ ...track, localUri: result.localUri });
+      onUpdate(done);
+      return done;
+    }
+
+    if (typeof document !== 'undefined') {
+      const link = document.createElement('a');
+      link.href = downloadUrl;
+      link.download = `${safeBase}${ext}`;
+      link.rel = 'noopener noreferrer';
+      document.body.appendChild(link);
+      link.click();
+      document.body.removeChild(link);
+    }
+
     const done: DownloadRecord = {
       ...baseRecord,
       status: 'completed',
       progress: 1,
-      bytesWritten: result.bytesWritten,
-      totalBytes: result.totalBytes || result.bytesWritten,
-      localUri: result.localUri,
+      bytesWritten: 0,
+      totalBytes: 0,
+      localUri: downloadUrl,
+      error: undefined,
       updatedAt: Date.now(),
     };
     await upsertDownloadDb(done);
-    await upsertTrack({ ...track, localUri: result.localUri });
     onUpdate(done);
     return done;
+  } catch (err) {
+    const errored: DownloadRecord = {
+      ...baseRecord,
+      status: 'error',
+      error: err instanceof Error ? err.message : 'Download failed',
+      updatedAt: Date.now(),
+    };
+    await upsertDownloadDb(errored);
+    onUpdate(errored);
+    throw err;
   }
-
-  if (typeof document !== 'undefined') {
-    const link = document.createElement('a');
-    link.href = downloadUrl;
-    link.download = `${safeBase}${ext}`;
-    link.rel = 'noopener noreferrer';
-    document.body.appendChild(link);
-    link.click();
-    document.body.removeChild(link);
-  }
-
-  const done: DownloadRecord = {
-    ...baseRecord,
-    status: 'completed',
-    progress: 1,
-    bytesWritten: 0,
-    totalBytes: 0,
-    localUri: downloadUrl,
-    updatedAt: Date.now(),
-  };
-  await upsertDownloadDb(done);
-  onUpdate(done);
-  return done;
 }
 
 export async function pauseTrackDownload(
-  trackId: string,
+  _trackId: string,
   record: DownloadRecord | undefined,
   onUpdate: ProgressCallback
 ): Promise<void> {
@@ -152,11 +177,17 @@ export async function pauseTrackDownload(
 
 export async function resumeTrackDownload(
   track: Track,
-  record: DownloadRecord,
   settings: AppSettings,
+  currentRecord: DownloadRecord,
+  currentDownloads: Record<string, DownloadRecord>,
   onUpdate: ProgressCallback
-): Promise<DownloadRecord> {
-  return startTrackDownload(track, settings, { [track.id]: record }, onUpdate);
+): Promise<void> {
+  await startTrackDownload(
+    track,
+    settings,
+    { ...currentDownloads, [track.id]: currentRecord },
+    onUpdate
+  );
 }
 
 export async function removeTrackDownload(

@@ -11,6 +11,18 @@ import {
 import { useLibraryStore } from '@/store/useLibraryStore';
 import { useSettingsStore } from '@/store/useSettingsStore';
 import type { AppSettings, Playlist, Track, UserProfile } from '@/types/music';
+import {
+  isPlainObject,
+  MAX_BACKUP_FILE_BYTES,
+  MAX_BACKUP_PLAYLISTS,
+  MAX_BACKUP_TRACKS,
+  safeJsonParse,
+  sanitizeAppSettings,
+  sanitizeImportedPlaylist,
+  sanitizeImportedTrack,
+  sanitizeText,
+  sanitizeUserProfile,
+} from '@/utils/security';
 
 const BACKUP_VERSION = 1;
 const HIDDEN_TRACKS_KEY = 'musify_hidden_tracks_v1';
@@ -90,55 +102,61 @@ export function buildMusifyBackupPayload(): MusifyBackupPayload {
 }
 
 export function parseMusifyBackup(rawText: string): MusifyBackupPayload {
-  let parsed: unknown;
-  try {
-    parsed = JSON.parse(rawText);
-  } catch {
-    throw new Error('Selected file is not valid JSON.');
-  }
+  const parsed = safeJsonParse<unknown>(rawText, MAX_BACKUP_FILE_BYTES);
 
-  if (!parsed || typeof parsed !== 'object') {
+  if (!isPlainObject(parsed)) {
     throw new Error('Invalid Musify backup file.');
   }
 
-  const obj = parsed as Record<string, unknown>;
-  if (obj.app !== 'Musify' || obj.version !== BACKUP_VERSION) {
+  if (parsed.app !== 'Musify' || parsed.version !== BACKUP_VERSION) {
     throw new Error('Unsupported or unrecognized Musify backup format.');
   }
 
-  const playlists = Array.isArray(obj.playlists)
-    ? (obj.playlists as Playlist[]).filter(
-        (p) => p && typeof p.id === 'string' && typeof p.name === 'string' && Array.isArray(p.trackIds)
-      )
+  const playlists: Playlist[] = Array.isArray(parsed.playlists)
+    ? parsed.playlists
+        .slice(0, MAX_BACKUP_PLAYLISTS)
+        .map((p) => sanitizeImportedPlaylist(p))
+        .filter((p): p is Playlist => p !== null)
     : [];
 
-  const likedTrackIds = Array.isArray(obj.likedTrackIds)
-    ? obj.likedTrackIds.filter((id): id is string => typeof id === 'string')
+  const likedTrackIds = Array.isArray(parsed.likedTrackIds)
+    ? parsed.likedTrackIds
+        .map((id) => sanitizeText(id, 180))
+        .filter(Boolean)
+        .slice(0, MAX_BACKUP_TRACKS)
     : [];
 
-  const followedArtists = Array.isArray(obj.followedArtists)
-    ? obj.followedArtists.filter((a): a is string => typeof a === 'string')
+  const followedArtists = Array.isArray(parsed.followedArtists)
+    ? parsed.followedArtists
+        .map((a) => sanitizeText(a, 120))
+        .filter(Boolean)
+        .slice(0, 1000)
     : [];
 
-  const hiddenTrackIds = Array.isArray(obj.hiddenTrackIds)
-    ? obj.hiddenTrackIds.filter((id): id is string => typeof id === 'string')
+  const hiddenTrackIds = Array.isArray(parsed.hiddenTrackIds)
+    ? parsed.hiddenTrackIds
+        .map((id) => sanitizeText(id, 180))
+        .filter(Boolean)
+        .slice(0, MAX_BACKUP_TRACKS)
     : [];
 
-  const tracks = Array.isArray(obj.tracks)
-    ? (obj.tracks as Track[]).filter(
-        (t) => t && typeof t.id === 'string' && typeof t.title === 'string' && typeof t.sourceId === 'string'
-      )
+  const tracks: Track[] = Array.isArray(parsed.tracks)
+    ? parsed.tracks
+        .slice(0, MAX_BACKUP_TRACKS)
+        .map((t) => sanitizeImportedTrack(t))
+        .filter((t): t is Track => t !== null)
     : [];
 
-  const profile =
-    obj.profile && typeof obj.profile === 'object' ? (obj.profile as Partial<UserProfile>) : {};
-  const settings =
-    obj.settings && typeof obj.settings === 'object' ? (obj.settings as Partial<AppSettings>) : {};
+  const profile = sanitizeUserProfile(parsed.profile, { allowLocalAvatar: false });
+  const settings = sanitizeAppSettings(parsed.settings);
 
   return {
     version: BACKUP_VERSION,
     app: 'Musify',
-    exportedAt: typeof obj.exportedAt === 'number' ? obj.exportedAt : Date.now(),
+    exportedAt:
+      typeof parsed.exportedAt === 'number' && Number.isFinite(parsed.exportedAt)
+        ? parsed.exportedAt
+        : Date.now(),
     profile,
     settings,
     playlists,
@@ -292,6 +310,9 @@ export async function importLibraryBackupFromFile(): Promise<BackupImportResult>
   }
 
   const asset = picked.assets[0];
+  if (typeof asset.size === 'number' && asset.size > MAX_BACKUP_FILE_BYTES) {
+    throw new Error('File exceeds maximum allowed size (15 MB).');
+  }
   let rawText = '';
   try {
     rawText = await new File(asset.uri).text();

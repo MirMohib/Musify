@@ -13,6 +13,7 @@ import { Alert, AppState } from 'react-native';
 import { SafeAreaProvider } from 'react-native-safe-area-context';
 
 import { AppEntranceLoader } from '@/components/AppEntranceLoader';
+import { AppErrorBoundary } from '@/components/AppErrorBoundary';
 import { AppUpdateBanner } from '@/components/AppUpdateBanner';
 import { DesktopShell } from '@/components/desktop/DesktopShell';
 import { WebAlertHost } from '@/components/desktop/WebAlertHost';
@@ -217,8 +218,10 @@ export default function RootLayout() {
   return (
     <SafeAreaProvider>
       <StatusBar style={theme.isDark ? 'light' : 'dark'} />
-      {coreReady &&
-        (useDesktopChrome ? <DesktopShell>{stackContent}</DesktopShell> : stackContent)}
+      <AppErrorBoundary onReset={() => router.replace('/(tabs)')}>
+        {coreReady &&
+          (useDesktopChrome ? <DesktopShell>{stackContent}</DesktopShell> : stackContent)}
+      </AppErrorBoundary>
 
       {coreReady && entranceFinished && <AppUpdateBanner />}
       <WebAlertHost />

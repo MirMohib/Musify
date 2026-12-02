@@ -7,6 +7,8 @@ import { StyleSheet, type StyleProp, type ViewStyle } from 'react-native';
 import { Palette } from '@/constants/theme';
 import { useAppTheme } from '@/store/useSettingsStore';
 import type { Track } from '@/types/music';
+import { normalizeHex } from '@/utils/colorUtils';
+import { sanitizeMediaUri } from '@/utils/security';
 
 interface TrackArtworkProps {
   artworkUrl?: string;
@@ -33,7 +35,8 @@ export const TrackArtwork = React.memo(function TrackArtwork({
 }: TrackArtworkProps) {
   const theme = useAppTheme();
   const radius = circular ? size / 2 : borderRadius;
-  const resolvedUri = localArtworkUri || artworkUrl;
+  const resolvedUri = sanitizeMediaUri(localArtworkUri || artworkUrl, { allowLocal: true });
+  const safeDominantColor = normalizeHex(dominantColor);
   const source = resolvedUri ? { uri: resolvedUri } : artworkAsset;
 
   if (source) {
@@ -59,7 +62,7 @@ export const TrackArtwork = React.memo(function TrackArtwork({
 
   return (
     <LinearGradient
-      colors={[dominantColor || theme.surfaceElevated, theme.background]}
+      colors={[safeDominantColor || theme.surfaceElevated, theme.background]}
       style={[
         styles.fallback,
         {

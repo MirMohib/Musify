@@ -8,6 +8,7 @@ import {
   setKvJson,
 } from '@/services/storage/database';
 import type { AppSettings, UserProfile } from '@/types/music';
+import { sanitizeAppSettings, sanitizeUserProfile } from '@/utils/security';
 
 const SETTINGS_KEY = 'musify_settings_v1';
 const PROFILE_KEY = 'musify_profile_v1';
@@ -38,28 +39,35 @@ export const useSettingsStore = create<SettingsState>((set, get) => ({
       getKvJson<UserProfile>(PROFILE_KEY),
     ]);
     set({
-      settings: savedSettings ? { ...DEFAULT_SETTINGS, ...savedSettings } : DEFAULT_SETTINGS,
-      profile: savedProfile ? { ...DEFAULT_PROFILE, ...savedProfile } : DEFAULT_PROFILE,
+      settings: savedSettings
+        ? { ...DEFAULT_SETTINGS, ...sanitizeAppSettings(savedSettings) }
+        : DEFAULT_SETTINGS,
+      profile: savedProfile
+        ? { ...DEFAULT_PROFILE, ...sanitizeUserProfile(savedProfile, { allowLocalAvatar: true }) }
+        : DEFAULT_PROFILE,
       isHydrated: true,
     });
   },
 
   updateSettings: async (partial) => {
-    const next = { ...get().settings, ...partial };
+    const cleanPartial = sanitizeAppSettings(partial);
+    const next = { ...get().settings, ...cleanPartial };
     set({ settings: next });
     await setKvJson(SETTINGS_KEY, next);
   },
 
   updateProfile: async (partial) => {
-    const next = { ...get().profile, ...partial };
+    const cleanPartial = sanitizeUserProfile(partial, { allowLocalAvatar: true });
+    const next = { ...get().profile, ...cleanPartial };
     set({ profile: next });
     await setKvJson(PROFILE_KEY, next);
   },
 
   completeOnboarding: async (partial) => {
+    const cleanPartial = sanitizeUserProfile(partial, { allowLocalAvatar: true });
     const next: UserProfile = {
       ...get().profile,
-      ...partial,
+      ...cleanPartial,
       onboarded: true,
     };
     set({ profile: next });

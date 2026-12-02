@@ -29,6 +29,7 @@ import { useLibraryStore } from '@/store/useLibraryStore';
 import { useAppTheme, useSettingsStore } from '@/store/useSettingsStore';
 import type { AudioQuality, ThemeMode } from '@/types/music';
 import { formatBytes } from '@/utils/format';
+import { sanitizeCustomApiBaseUrl } from '@/utils/security';
 
 const QUALITIES: AudioQuality[] = ['low', 'normal', 'high', 'lossless'];
 const THEMES: { id: ThemeMode; label: string }[] = [
@@ -64,13 +65,16 @@ export default function SettingsScreen() {
   };
 
   const saveCustomServer = async () => {
-    const trimmed = customUrlDraft.trim().replace(/\/+$/, '');
-    if (trimmed && !/^https?:\/\//i.test(trimmed)) {
-      Alert.alert('Invalid URL', 'Enter a valid http:// or https:// base URL.');
+    const sanitized = sanitizeCustomApiBaseUrl(customUrlDraft);
+    if (sanitized === null) {
+      Alert.alert(
+        'Invalid URL',
+        'Enter a valid http:// or https:// base URL (without query parameters or embedded credentials).'
+      );
       return;
     }
     await updateSettings({
-      customApiUrl: trimmed,
+      customApiUrl: sanitized,
       customApiDownloadable: customAllowDlDraft,
     });
     setCustomModalOpen(false);

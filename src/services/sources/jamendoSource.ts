@@ -5,8 +5,20 @@
 
 import type { MusicSourceProvider } from '@/services/sources/types';
 import type { AudioQuality, Track } from '@/types/music';
+import { sanitizeHttpUrl } from '@/utils/security';
 
 const JAMENDO_BASE = 'https://api.jamendo.com/v3.0';
+const JAMENDO_TIMEOUT_MS = 10000;
+
+async function fetchWithTimeout(url: string, timeoutMs = JAMENDO_TIMEOUT_MS): Promise<Response> {
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), timeoutMs);
+  try {
+    return await fetch(url, { signal: controller.signal });
+  } finally {
+    clearTimeout(timer);
+  }
+}
 
 function getClientId(): string {
   return (process.env.EXPO_PUBLIC_JAMENDO_CLIENT_ID ?? '').trim();
@@ -30,7 +42,9 @@ interface JamendoTrackDto {
 }
 
 function mapJamendoTrack(item: JamendoTrackDto): Track {
-  const downloadable = Boolean(item.audiodownload_allowed && (item.audiodownload || item.audio));
+  const cleanStreamUrl = sanitizeHttpUrl(item.audio);
+  const cleanArtworkUrl = sanitizeHttpUrl(item.album_image || item.image);
+  const downloadable = Boolean(item.audiodownload_allowed && cleanStreamUrl);
   const year = item.releasedate ? Number(item.releasedate.slice(0, 4)) || undefined : undefined;
   return {
     id: `jamendo:${item.id}`,
@@ -43,8 +57,8 @@ function mapJamendoTrack(item: JamendoTrackDto): Track {
     albumId: item.album_id ? `jamendo:${item.album_id}` : undefined,
     year,
     durationMs: Math.round((item.duration || 0) * 1000),
-    artworkUrl: item.album_image || item.image || undefined,
-    streamUrl: item.audio,
+    artworkUrl: cleanArtworkUrl,
+    streamUrl: cleanStreamUrl,
     isDownloadable: downloadable,
     license: item.license_ccurl ? 'Creative Commons (Jamendo)' : 'Jamendo Free',
   };
@@ -72,7 +86,7 @@ export const jamendoSourceProvider: MusicSourceProvider = {
       include: 'licenses',
     });
 
-    const res = await fetch(`${JAMENDO_BASE}/tracks/?${params.toString()}`);
+    const res = await fetchWithTimeout(`${JAMENDO_BASE}/tracks/?${params.toString()}`);
     if (!res.ok) {
       throw new Error(`Jamendo search failed (${res.status})`);
     }
@@ -91,7 +105,7 @@ export const jamendoSourceProvider: MusicSourceProvider = {
       order: 'popularity_week',
       audioformat: 'mp32',
     });
-    const res = await fetch(`${JAMENDO_BASE}/tracks/?${params.toString()}`);
+    const res = await fetchWithTimeout(`${JAMENDO_BASE}/tracks/?${params.toString()}`);
     if (!res.ok) return [];
     const json = (await res.json()) as { results?: JamendoTrackDto[] };
     return (json.results ?? []).map(mapJamendoTrack);
@@ -106,7 +120,7 @@ export const jamendoSourceProvider: MusicSourceProvider = {
       id: sourceTrackId,
       audioformat: 'mp32',
     });
-    const res = await fetch(`${JAMENDO_BASE}/tracks/?${params.toString()}`);
+    const res = await fetchWithTimeout(`${JAMENDO_BASE}/tracks/?${params.toString()}`);
     if (!res.ok) return null;
     const json = (await res.json()) as { results?: JamendoTrackDto[] };
     return json.results?.[0] ? mapJamendoTrack(json.results[0]) : null;

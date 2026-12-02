@@ -18,6 +18,7 @@ import { useLibraryStore } from '@/store/useLibraryStore';
 import { usePlayerStore } from '@/store/usePlayerStore';
 import { useAppTheme } from '@/store/useSettingsStore';
 import { buildDynamicPlayerGradient } from '@/utils/colorUtils';
+import { sanitizeHttpUrl } from '@/utils/security';
 
 export default function ShareScreen() {
   const { trackId } = useLocalSearchParams<{ trackId: string }>();
@@ -46,8 +47,10 @@ export default function ShareScreen() {
     );
   }
 
+  const safePublicStreamUrl =
+    track.sourceId !== 'local' ? sanitizeHttpUrl(track.streamUrl) : undefined;
   const shareMessage = `Listen to "${track.title}" by ${track.artist} on Musify! ${
-    track.streamUrl ?? ''
+    safePublicStreamUrl ?? ''
   }`.trim();
 
   const triggerSystemShare = async () => {
@@ -56,6 +59,19 @@ export default function ShareScreen() {
     } catch {
       // ignore cancelled share
     }
+  };
+
+  const handleCopyShareText = async () => {
+    try {
+      if (typeof navigator !== 'undefined' && navigator.clipboard?.writeText) {
+        await navigator.clipboard.writeText(shareMessage);
+        Alert.alert('Copied to Clipboard', shareMessage);
+        return;
+      }
+    } catch {
+      // Fall back to dialog below
+    }
+    Alert.alert('Link Ready', shareMessage);
   };
 
   const targets: {
@@ -68,7 +84,9 @@ export default function ShareScreen() {
       label: 'Copy Link',
       bg: '#282828',
       icon: <Ionicons name="link" size={22} color={Palette.white} />,
-      onPress: () => Alert.alert('Link Ready', shareMessage),
+      onPress: () => {
+        void handleCopyShareText();
+      },
     },
     {
       label: 'WhatsApp',

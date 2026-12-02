@@ -1,6 +1,7 @@
 import type { MusicSourceProvider } from '@/services/sources/types';
 import { useSettingsStore } from '@/store/useSettingsStore';
 import type { AudioQuality, Track } from '@/types/music';
+import { sanitizeCustomApiBaseUrl, sanitizeHttpUrl } from '@/utils/security';
 
 const CUSTOM_API_TIMEOUT_MS = 10000;
 
@@ -32,7 +33,7 @@ export interface CustomTrackDto {
 }
 
 function normalizeBaseUrl(raw?: string): string {
-  return (raw ?? '').trim().replace(/\/+$/, '');
+  return sanitizeCustomApiBaseUrl(raw ?? '') || '';
 }
 
 export function mapCustomTrack(
@@ -42,8 +43,9 @@ export function mapCustomTrack(
 ): Track {
   const idStr = String(item.id);
   const cleanBase = normalizeBaseUrl(baseUrl);
-  const resolvedStream =
-    item.streamUrl || (cleanBase ? `${cleanBase}/stream/${encodeURIComponent(idStr)}` : undefined);
+  const resolvedStream = sanitizeHttpUrl(
+    item.streamUrl || (cleanBase ? `${cleanBase}/stream/${encodeURIComponent(idStr)}` : undefined)
+  );
 
   const durationMs =
     typeof item.durationMs === 'number' && item.durationMs > 0
@@ -71,7 +73,7 @@ export function mapCustomTrack(
     albumId: `custom_album:${encodeURIComponent(albumName)}`,
     year: item.year,
     durationMs,
-    artworkUrl: item.artworkUrl || item.artwork || item.cover || undefined,
+    artworkUrl: sanitizeHttpUrl(item.artworkUrl || item.artwork || item.cover),
     streamUrl: resolvedStream,
     isDownloadable,
     license: 'Custom Audio Endpoint',
@@ -148,9 +150,10 @@ export const customApiSourceProvider: MusicSourceProvider = {
 
   async getStreamUrl(track: Track, quality?: AudioQuality): Promise<string | null> {
     const baseUrl = normalizeBaseUrl(useSettingsStore.getState().settings.customApiUrl);
-    const rawUrl =
+    const rawUrl = sanitizeHttpUrl(
       track.streamUrl ||
-      (baseUrl ? `${baseUrl}/stream/${encodeURIComponent(track.sourceTrackId)}` : null);
+        (baseUrl ? `${baseUrl}/stream/${encodeURIComponent(track.sourceTrackId)}` : null)
+    );
     if (!rawUrl) return null;
     if (!quality || (quality !== 'low' && quality !== 'normal')) return rawUrl;
 

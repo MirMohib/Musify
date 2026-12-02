@@ -5,8 +5,20 @@
 
 import type { MusicSourceProvider } from '@/services/sources/types';
 import type { Track } from '@/types/music';
+import { sanitizeHttpUrl } from '@/utils/security';
 
 const HEARTHIS_BASE = 'https://api-v2.hearthis.at';
+const HEARTHIS_TIMEOUT_MS = 10000;
+
+async function fetchWithTimeout(url: string, timeoutMs = HEARTHIS_TIMEOUT_MS): Promise<Response> {
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), timeoutMs);
+  try {
+    return await fetch(url, { signal: controller.signal });
+  } finally {
+    clearTimeout(timer);
+  }
+}
 
 export interface HearThisTrackDto {
   id: string;
@@ -34,12 +46,11 @@ export function mapHearThisTrack(item: HearThisTrackDto): Track {
 
   const durationSec = Number(item.duration ?? 0);
   const artistName = item.user?.username?.trim() || 'HearThis Artist';
-  const artworkUrl = item.artwork_url || item.thumb || undefined;
+  const artworkUrl = sanitizeHttpUrl(item.artwork_url || item.thumb);
   const year = item.release_date ? Number(item.release_date.slice(0, 4)) || undefined : undefined;
-  const streamUrl =
-    (downloadable && item.download_url) ||
-    item.stream_url ||
-    undefined;
+  const streamUrl = sanitizeHttpUrl(
+    (downloadable && item.download_url) || item.stream_url || undefined
+  );
 
   return {
     id: `hearthis:${item.id}`,
@@ -75,7 +86,7 @@ export const hearthisSourceProvider: MusicSourceProvider = {
     const q = query.trim();
     if (!q) return [];
     const url = `${HEARTHIS_BASE}/search/?t=${encodeURIComponent(q)}&page=1&count=${limit}`;
-    const res = await fetch(url);
+    const res = await fetchWithTimeout(url);
     if (!res.ok) {
       throw new Error(`HearThis search failed (${res.status})`);
     }
@@ -86,7 +97,7 @@ export const hearthisSourceProvider: MusicSourceProvider = {
 
   async getTrending(limit = 10): Promise<Track[]> {
     const url = `${HEARTHIS_BASE}/?type=popular&page=1&count=${limit}`;
-    const res = await fetch(url);
+    const res = await fetchWithTimeout(url);
     if (!res.ok) return [];
     const json = (await res.json()) as HearThisTrackDto[];
     if (!Array.isArray(json)) return [];
@@ -94,7 +105,7 @@ export const hearthisSourceProvider: MusicSourceProvider = {
   },
 
   async getTrack(sourceTrackId: string): Promise<Track | null> {
-    const res = await fetch(`${HEARTHIS_BASE}/${encodeURIComponent(sourceTrackId)}/`);
+    const res = await fetchWithTimeout(`${HEARTHIS_BASE}/${encodeURIComponent(sourceTrackId)}/`);
     if (!res.ok) return null;
     const item = (await res.json()) as HearThisTrackDto;
     return item?.id ? mapHearThisTrack(item) : null;
