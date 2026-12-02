@@ -194,6 +194,11 @@ jest.mock('react-native-webview', () => {
   };
 });
 
+jest.mock('expo-web-browser', () => ({
+  openAuthSessionAsync: jest.fn(async () => ({ type: 'cancel' })),
+  maybeCompleteAuthSession: jest.fn(() => ({ type: 'failed' })),
+}));
+
 jest.mock('expo-updates', () => ({
   isEnabled: false,
   isEmbeddedLaunch: true,

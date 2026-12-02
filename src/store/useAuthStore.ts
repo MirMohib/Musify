@@ -5,6 +5,11 @@ import {
   syncLibraryWithCloud,
 } from '@/services/auth/cloudSyncService';
 import {
+  cancelPendingGoogleSignIn,
+  consumePendingWebOAuthRedirect,
+  signInWithGoogleOAuth,
+} from '@/services/auth/googleOAuthService';
+import {
   refreshSupabaseSession,
   requestPasswordResetEmail,
   resendSignupConfirmation,
@@ -34,6 +39,9 @@ interface AuthState {
 
   hydrate: () => Promise<void>;
   signIn: (email: string, password: string) => Promise<void>;
+  signInWithGoogle: () => Promise<boolean>;
+  cancelGoogleSignIn: () => void;
+  completeWebOAuthRedirect: (url: string) => Promise<boolean>;
   signUp: (
     email: string,
     password: string,
@@ -202,6 +210,24 @@ export const useAuthStore = create<AuthState>((set, get) => {
     signIn: async (email, password) => {
       const nextSession = await signInWithEmailPassword(email, password);
       await establishSessionAndSync(nextSession);
+    },
+
+    signInWithGoogle: async () => {
+      const nextSession = await signInWithGoogleOAuth();
+      if (!nextSession) return false;
+      await establishSessionAndSync(nextSession);
+      return true;
+    },
+
+    cancelGoogleSignIn: () => {
+      cancelPendingGoogleSignIn();
+    },
+
+    completeWebOAuthRedirect: async (url) => {
+      const nextSession = await consumePendingWebOAuthRedirect(url);
+      if (!nextSession) return false;
+      await establishSessionAndSync(nextSession);
+      return true;
     },
 
     signUp: async (email, password, displayName) => {

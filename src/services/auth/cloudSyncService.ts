@@ -18,6 +18,7 @@ import {
   type MusifyBackupPayload,
 } from '@/services/storage/backup';
 import { useSettingsStore } from '@/store/useSettingsStore';
+import { sanitizeHttpUrl } from '@/utils/security';
 
 const METADATA_SYNC_KEY = 'musify_sync_v1';
 const MAX_METADATA_TRACKS = 120;
@@ -147,12 +148,13 @@ export async function syncLibraryWithCloud(session: SupabaseSession): Promise<Cl
   let mergedPlaylists = 0;
   let mergedLikes = 0;
 
-  // Apply account email & cloud display_name onto local profile if currently Guest/Listener
+  // Apply account email & cloud/OAuth display_name + Google avatar onto local profile
   const currentProfile = useSettingsStore.getState().profile;
-  const metaDisplayName =
-    typeof session.user.userMetadata?.display_name === 'string'
-      ? session.user.userMetadata.display_name.trim()
-      : '';
+  const userMeta = session.user.userMetadata ?? {};
+  const metaDisplayName = [userMeta.display_name, userMeta.full_name, userMeta.name]
+    .find((v): v is string => typeof v === 'string' && v.trim().length > 0)
+    ?.trim();
+  const googleAvatarUrl = sanitizeHttpUrl(userMeta.avatar_url ?? userMeta.picture);
   const fallbackEmailPrefix = session.user.email.split('@')[0] || 'Listener';
   const resolvedName =
     metaDisplayName ||
@@ -165,6 +167,7 @@ export async function syncLibraryWithCloud(session: SupabaseSession): Promise<Cl
   await useSettingsStore.getState().completeOnboarding({
     name: resolvedName,
     email: session.user.email,
+    avatarUri: currentProfile.avatarUri || googleAvatarUrl,
     isGuest: false,
   });
 

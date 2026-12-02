@@ -1,7 +1,7 @@
-import { Ionicons } from '@expo/vector-icons';
+import { FontAwesome, Ionicons } from '@expo/vector-icons';
 import { LinearGradient } from 'expo-linear-gradient';
 import { useLocalSearchParams, useRouter } from 'expo-router';
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import {
   ActivityIndicator,
   Alert,
@@ -19,6 +19,10 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { MusifyLogo } from '@/components/MusifyLogo';
 import { FontFamily, Palette, Radii, Spacing } from '@/constants/theme';
 import { useIsDesktop } from '@/hooks/useIsDesktop';
+import {
+  broadcastDesktopOAuthRelay,
+  parseOAuthCallbackUrl,
+} from '@/services/auth/googleOAuthService';
 import { useAuthStore } from '@/store/useAuthStore';
 
 type AuthTab = 'signin' | 'signup' | 'otp';
@@ -32,6 +36,9 @@ export default function AuthScreen() {
   const { from, mode } = useLocalSearchParams<{ from?: string; mode?: string }>();
 
   const signIn = useAuthStore((s) => s.signIn);
+  const signInWithGoogle = useAuthStore((s) => s.signInWithGoogle);
+  const cancelGoogleSignIn = useAuthStore((s) => s.cancelGoogleSignIn);
+  const completeWebOAuthRedirect = useAuthStore((s) => s.completeWebOAuthRedirect);
   const signUp = useAuthStore((s) => s.signUp);
   const sendOtp = useAuthStore((s) => s.sendOtp);
   const verifyOtp = useAuthStore((s) => s.verifyOtp);
@@ -49,6 +56,13 @@ export default function AuthScreen() {
   const [pendingConfirmEmail, setPendingConfirmEmail] = useState<string | null>(null);
 
   const [busy, setBusy] = useState(false);
+  const [waitingGoogleBrowser, setWaitingGoogleBrowser] = useState(false);
+  const [relayedToDesktop, setRelayedToDesktop] = useState(
+    () =>
+      Platform.OS === 'web' &&
+      typeof window !== 'undefined' &&
+      window.location.href.includes('oauth_done=1')
+  );
   const [errorText, setErrorText] = useState<string | null>(null);
   const [infoText, setInfoText] = useState<string | null>(null);
 
@@ -61,6 +75,100 @@ export default function AuthScreen() {
       router.back();
     } else {
       router.replace('/(tabs)');
+    }
+  };
+
+  // Handle Google OAuth browser callback (Desktop Realtime relay or standard Web redirect)
+  useEffect(() => {
+    if (Platform.OS !== 'web' || typeof window === 'undefined') return;
+    const href = window.location.href;
+    if (href.includes('oauth_done=1')) return;
+
+    const parsed = parseOAuthCallbackUrl(href);
+    const hasCallback = Boolean(parsed.code || parsed.accessToken || parsed.errorDescription);
+    if (!hasCallback) return;
+
+    let active = true;
+    async function processOAuthReturn() {
+      await Promise.resolve();
+      if (!active) return;
+      setBusy(true);
+
+      if (parsed.relayId) {
+        try {
+          await broadcastDesktopOAuthRelay(parsed.relayId, {
+            code: parsed.code,
+            accessToken: parsed.accessToken,
+            refreshToken: parsed.refreshToken,
+            expiresIn: parsed.expiresIn,
+            errorDescription: parsed.errorDescription,
+          });
+        } catch {
+          // ignore broadcast failure
+        }
+        try {
+          window.history.replaceState({}, '', '/auth?oauth_done=1');
+          window.close();
+        } catch {
+          // ignore browser window.close restrictions
+        }
+        if (active) {
+          setBusy(false);
+          setRelayedToDesktop(true);
+        }
+        return;
+      }
+
+      if (!window.electronAPI?.isElectron) {
+        try {
+          const completed = await completeWebOAuthRedirect(href);
+          try {
+            window.history.replaceState({}, '', '/auth');
+          } catch {
+            // ignore
+          }
+          if (completed && active) {
+            finishSuccess();
+          }
+        } catch (err) {
+          if (active) {
+            setErrorText(err instanceof Error ? err.message : 'Google sign-in failed.');
+          }
+        } finally {
+          if (active) {
+            setBusy(false);
+          }
+        }
+      }
+    }
+
+    void processOAuthReturn();
+    return () => {
+      active = false;
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+
+  const handleGoogleSignIn = async () => {
+    setBusy(true);
+    setErrorText(null);
+    setInfoText(null);
+    if (Platform.OS === 'web' && typeof window !== 'undefined' && window.electronAPI?.isElectron) {
+      setWaitingGoogleBrowser(true);
+    }
+    try {
+      const completed = await signInWithGoogle();
+      if (completed) {
+        finishSuccess();
+      }
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : 'Unable to sign in with Google.';
+      if (!/canceled/i.test(msg)) {
+        setErrorText(msg);
+      }
+    } finally {
+      setWaitingGoogleBrowser(false);
+      setBusy(false);
     }
   };
 
@@ -265,7 +373,17 @@ export default function AuthScreen() {
             <View style={{ width: 34 }} />
           </View>
 
-          {pendingConfirmEmail ? (
+          {relayedToDesktop ? (
+            <View style={styles.formBody}>
+              <View style={styles.iconHero}>
+                <Ionicons name="checkmark-circle" size={40} color={Palette.brandGreen} />
+              </View>
+              <Text style={styles.title}>Signed in to Musify!</Text>
+              <Text style={styles.subtitle}>
+                Your Google account has been connected to Musify Desktop. You can close this browser tab and return to the Musify app window.
+              </Text>
+            </View>
+          ) : pendingConfirmEmail ? (
             <View style={styles.formBody}>
               <View style={styles.iconHero}>
                 <Ionicons name="mail-unread-outline" size={34} color={Palette.brandGreen} />
@@ -343,6 +461,53 @@ export default function AuthScreen() {
               <Text style={styles.subtitle}>
                 Sync your playlists, liked songs, followed artists, and settings automatically across Mobile &amp; Desktop.
               </Text>
+
+              {/* Continue with Google */}
+              <Pressable
+                onPress={handleGoogleSignIn}
+                disabled={busy}
+                style={({ hovered, pressed }: { hovered?: boolean; pressed: boolean }) => [
+                  styles.googleBtn,
+                  hovered && styles.googleBtnHover,
+                  busy && { opacity: 0.7 },
+                  pressed && { opacity: 0.88 },
+                ]}
+                accessibilityRole="button"
+                accessibilityLabel="Continue with Google"
+              >
+                <View style={styles.googleIconBadge}>
+                  <FontAwesome name="google" size={16} color="#EA4335" />
+                </View>
+                <Text style={styles.googleBtnText}>
+                  {waitingGoogleBrowser
+                    ? 'Waiting for Google in browser...'
+                    : 'Continue with Google'}
+                </Text>
+              </Pressable>
+
+              {waitingGoogleBrowser && (
+                <View style={styles.browserWaitBanner}>
+                  <Text style={styles.browserWaitText}>
+                    Complete sign-in in the browser tab that opened, or
+                  </Text>
+                  <Pressable
+                    onPress={() => {
+                      cancelGoogleSignIn();
+                      setWaitingGoogleBrowser(false);
+                      setBusy(false);
+                    }}
+                    hitSlop={6}
+                  >
+                    <Text style={styles.browserCancelLink}>Cancel</Text>
+                  </Pressable>
+                </View>
+              )}
+
+              <View style={styles.dividerRow}>
+                <View style={styles.dividerLine} />
+                <Text style={styles.dividerLabel}>OR CONTINUE WITH EMAIL</Text>
+                <View style={styles.dividerLine} />
+              </View>
 
               {/* Mode Switcher */}
               <View style={styles.tabsRow}>
@@ -737,6 +902,49 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     justifyContent: 'center',
     marginTop: 6,
+  },
+  googleBtn: {
+    height: 48,
+    borderRadius: Radii.pill,
+    backgroundColor: '#FFFFFF',
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: 10,
+    paddingHorizontal: 18,
+  },
+  googleBtnHover: {
+    backgroundColor: '#F1F5F9',
+  },
+  googleIconBadge: {
+    width: 24,
+    height: 24,
+    borderRadius: 12,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  googleBtnText: {
+    fontFamily: FontFamily.bold,
+    fontSize: 14.5,
+    color: '#111827',
+  },
+  browserWaitBanner: {
+    flexDirection: 'row',
+    flexWrap: 'wrap',
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: 5,
+    marginTop: -4,
+  },
+  browserWaitText: {
+    fontFamily: FontFamily.regular,
+    fontSize: 12,
+    color: '#A8A8B8',
+  },
+  browserCancelLink: {
+    fontFamily: FontFamily.bold,
+    fontSize: 12,
+    color: '#FCA5A5',
   },
   primaryBtnText: {
     fontFamily: FontFamily.bold,

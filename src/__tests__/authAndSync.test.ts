@@ -1,3 +1,7 @@
+import * as WebBrowser from 'expo-web-browser';
+
+import { parseOAuthCallbackUrl } from '@/services/auth/googleOAuthService';
+import { base64UrlEncode, createPkcePair, sha256Bytes } from '@/services/auth/pkceUtils';
 import { buildMusifyBackupPayload } from '@/services/storage/backup';
 import * as db from '@/services/storage/database';
 import { useAuthStore } from '@/store/useAuthStore';
@@ -228,5 +232,94 @@ describe('Supabase Auth & Dual-Layer Cloud Sync', () => {
     expect(
       ((savedMetadata as unknown as { data?: Record<string, unknown> })?.data ?? {}).musify_sync_v1
     ).toBeDefined();
+  });
+
+  it('computes RFC 7636 S256 PKCE challenges accurately and completes Google OAuth sign-in with avatar sync', async () => {
+    // Official IETF RFC 7636 Appendix B test vector
+    const rfcVerifier = 'dBjftJeZ4CVP-mB92K27uhbUJU1p1r_wW1gFWFOEjXk';
+    expect(base64UrlEncode(sha256Bytes(rfcVerifier))).toBe(
+      'E9Melhoa2OwvFrEMTJguCHaoeK1t8URWbuGJSstw-cM'
+    );
+
+    const pair = createPkcePair();
+    expect(pair.codeVerifier.length).toBeGreaterThanOrEqual(43);
+    expect(pair.codeChallenge.length).toBe(43);
+
+    expect(
+      parseOAuthCallbackUrl(
+        'http://127.0.0.1:54321/auth?oauth_relay=abc99&code=pkce_code_777'
+      )
+    ).toEqual(
+      expect.objectContaining({
+        relayId: 'abc99',
+        code: 'pkce_code_777',
+      })
+    );
+
+    (WebBrowser.openAuthSessionAsync as jest.Mock).mockResolvedValueOnce({
+      type: 'success',
+      url: 'musify://auth?code=google_auth_code_1',
+    });
+
+    global.fetch = jest.fn(async (input, init) => {
+      const url = String(input);
+      const method = init?.method ?? 'GET';
+
+      if (url.includes('/auth/v1/settings')) {
+        return {
+          ok: true,
+          status: 200,
+          json: async () => ({ external: { google: true, email: true } }),
+          text: async () => JSON.stringify({ external: { google: true, email: true } }),
+        } as unknown as Response;
+      }
+
+      if (url.includes('/auth/v1/token?grant_type=pkce')) {
+        return {
+          ok: true,
+          status: 200,
+          text: async () =>
+            JSON.stringify({
+              access_token: 'google-access-tok',
+              refresh_token: 'google-refresh-tok',
+              expires_in: 3600,
+            }),
+        } as unknown as Response;
+      }
+
+      if (url.includes('/auth/v1/user') && method === 'GET') {
+        return {
+          ok: true,
+          status: 200,
+          text: async () =>
+            JSON.stringify({
+              id: 'uid-google-1',
+              email: 'mir.google@gmail.com',
+              user_metadata: {
+                full_name: 'Mir Mohib Google',
+                avatar_url: 'https://lh3.googleusercontent.com/a/mock-avatar',
+              },
+            }),
+        } as unknown as Response;
+      }
+
+      if (url.includes('/rest/v1/musify_user_state')) {
+        return {
+          ok: true,
+          status: 200,
+          text: async () => '[]',
+        } as unknown as Response;
+      }
+
+      return { ok: true, status: 200, text: async () => '{}' } as unknown as Response;
+    }) as unknown as typeof fetch;
+
+    const ok = await useAuthStore.getState().signInWithGoogle();
+    expect(ok).toBe(true);
+    expect(useAuthStore.getState().user?.email).toBe('mir.google@gmail.com');
+    expect(useSettingsStore.getState().profile.name).toBe('Mir Mohib Google');
+    expect(useSettingsStore.getState().profile.avatarUri).toBe(
+      'https://lh3.googleusercontent.com/a/mock-avatar'
+    );
   });
 });
