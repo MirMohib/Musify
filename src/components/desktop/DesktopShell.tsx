@@ -29,6 +29,15 @@ const DESKTOP_GLOBAL_CSS = `
 [role="button"] {
   cursor: pointer;
 }
+input,
+textarea,
+input:focus,
+textarea:focus,
+input:focus-visible,
+textarea:focus-visible {
+  outline: none !important;
+  box-shadow: none !important;
+}
 `;
 
 interface DesktopShellProps {

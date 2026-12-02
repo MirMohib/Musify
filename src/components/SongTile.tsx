@@ -167,7 +167,9 @@ export const SongTile = React.memo(function SongTile({
           >
             {track.artist}
             {showSourceBadge ? ` · ${getSourceLabel(track.sourceId)}` : ''}
-            {track.durationMs > 0 && !showSourceBadge ? ` · ${formatDuration(track.durationMs)}` : ''}
+            {track.durationMs > 0 && !showSourceBadge && !isDesktop
+              ? ` · ${formatDuration(track.durationMs)}`
+              : ''}
           </Text>
         </View>
 
@@ -192,14 +194,14 @@ export const SongTile = React.memo(function SongTile({
       )}
 
       <View style={styles.actions}>
-        {isDesktop && (hovered || isLiked) && (
+        {isDesktop && (
           <Pressable
             onPress={(e) => {
               e.stopPropagation();
               void toggleLike(track);
             }}
             hitSlop={8}
-            style={styles.actionBtn}
+            style={[styles.actionBtn, { opacity: hovered || isLiked ? 1 : 0 }]}
             accessibilityLabel={isLiked ? 'Unlike track' : 'Like track'}
           >
             <Ionicons
@@ -322,6 +324,7 @@ const styles = StyleSheet.create({
   },
   meta: {
     flex: 1,
+    minWidth: 0,
     justifyContent: 'center',
     gap: 3,
   },

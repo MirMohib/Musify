@@ -123,6 +123,7 @@ export default function SearchScreen() {
   const downloadTrack = useDownloadStore((s) => s.downloadTrack);
 
   const [isSearching, setIsSearching] = useState(false);
+  const [inputFocused, setInputFocused] = useState(false);
   const [query, setQuery] = useState('');
   const [sourceFilter, setSourceFilter] = useState<MusicSourceId | 'all'>('all');
   const [downloadableOnly, setDownloadableOnly] = useState(false);
@@ -250,12 +251,27 @@ export default function SearchScreen() {
           { backgroundColor: theme.background, paddingTop: isDesktop ? Spacing.md : insets.top },
         ]}
       >
-        <View style={styles.activeHeader}>
-          <View style={[styles.activeInputWrap, { backgroundColor: theme.surfaceElevated }]}>
-            <Ionicons name="search" size={16} color={theme.textSecondary} />
+        <View style={[styles.activeHeader, isDesktop && styles.activeHeaderDesktop]}>
+          <View
+            style={[
+              styles.activeInputWrap,
+              { backgroundColor: theme.surfaceElevated },
+              isDesktop && styles.activeInputWrapDesktop,
+              isDesktop && {
+                borderColor: inputFocused ? Palette.brandGreen : 'rgba(255,255,255,0.12)',
+              },
+            ]}
+          >
+            <Ionicons
+              name="search"
+              size={16}
+              color={inputFocused && isDesktop ? Palette.brandGreen : theme.textSecondary}
+            />
             <TextInput
               value={query}
               onChangeText={handleQueryChange}
+              onFocus={() => setInputFocused(true)}
+              onBlur={() => setInputFocused(false)}
               placeholder="What do you want to listen to?"
               placeholderTextColor={theme.textSecondary}
               autoFocus
@@ -275,8 +291,11 @@ export default function SearchScreen() {
               setIsSearching(false);
             }}
             hitSlop={8}
+            style={isDesktop ? [styles.desktopBrowseBtn, { borderColor: theme.border }] : undefined}
           >
-            <Text style={[styles.cancelText, { color: theme.text }]}>Cancel</Text>
+            <Text style={[styles.cancelText, { color: theme.text }]}>
+              {isDesktop ? 'Browse all' : 'Cancel'}
+            </Text>
           </Pressable>
         </View>
 
@@ -358,7 +377,13 @@ export default function SearchScreen() {
               )}
             </View>
             {recentSearches.length === 0 ? (
-              <Text style={[styles.emptyHint, { color: theme.textSecondary }]}>
+              <Text
+                style={[
+                  styles.emptyHint,
+                  { color: theme.textSecondary },
+                  isDesktop && { textAlign: 'left', maxWidth: 540 },
+                ]}
+              >
                 Search tracks, mixes, and local audio across your custom server, Audius,
                 HearThis.at, Internet Archive, and this device.
               </Text>
@@ -393,6 +418,8 @@ export default function SearchScreen() {
           </View>
         ) : (
           <FlatList
+            style={styles.resultsList}
+            contentContainerStyle={styles.resultsListContent}
             data={visibleResults.slice(1)}
             keyExtractor={keyExtractor}
             windowSize={7}
@@ -849,6 +876,9 @@ const styles = StyleSheet.create({
     paddingVertical: Spacing.sm,
     gap: 12,
   },
+  activeHeaderDesktop: {
+    justifyContent: 'flex-start',
+  },
   activeInputWrap: {
     flex: 1,
     height: 38,
@@ -858,11 +888,34 @@ const styles = StyleSheet.create({
     paddingHorizontal: 10,
     gap: 8,
   },
+  activeInputWrapDesktop: {
+    maxWidth: 520,
+    height: 42,
+    borderRadius: Radii.pill,
+    paddingHorizontal: 15,
+    borderWidth: 1,
+  },
   activeInput: {
     flex: 1,
     fontFamily: FontFamily.medium,
     fontSize: 14,
     paddingVertical: 0,
+    outlineStyle: 'none',
+  } as never,
+  desktopBrowseBtn: {
+    height: 38,
+    paddingHorizontal: 14,
+    borderRadius: Radii.pill,
+    borderWidth: 1,
+    alignItems: 'center',
+    justifyContent: 'center',
+    backgroundColor: 'rgba(255,255,255,0.05)',
+  },
+  resultsList: {
+    flex: 1,
+  },
+  resultsListContent: {
+    paddingBottom: 28,
   },
   cancelText: {
     fontFamily: FontFamily.medium,

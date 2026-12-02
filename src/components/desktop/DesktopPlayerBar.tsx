@@ -284,6 +284,7 @@ export function DesktopPlayerBar() {
 
         <View style={styles.seekWrap}>
           <SeekSlider
+            inline
             positionMs={positionMs}
             durationMs={durationMs || currentTrack?.durationMs || 0}
             onSeek={(ms) => void seekTo(ms)}
@@ -484,7 +485,7 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'center',
     gap: 14,
-    marginBottom: 2,
+    marginBottom: 4,
   },
   smallCtrlBtn: {
     width: 32,

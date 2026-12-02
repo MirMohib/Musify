@@ -1,5 +1,5 @@
 import { Ionicons } from '@expo/vector-icons';
-import { useRouter } from 'expo-router';
+import { usePathname, useRouter } from 'expo-router';
 import React from 'react';
 import { Pressable, StyleSheet, Text, View } from 'react-native';
 
@@ -10,6 +10,8 @@ import { useSettingsStore } from '@/store/useSettingsStore';
 
 export function DesktopTopBar() {
   const router = useRouter();
+  const pathname = usePathname();
+  const onSearchPage = pathname.startsWith('/search');
   const profile = useSettingsStore((s) => s.profile);
   const offlineOnly = useSettingsStore((s) => s.settings.offlineOnly);
 
@@ -59,24 +61,41 @@ export function DesktopTopBar() {
           <Ionicons name="chevron-forward" size={17} color={Palette.white} />
         </Pressable>
 
-        {/* Glassmorphic Spotlight Search Trigger */}
-        <Pressable
-          onPress={() => setCommandPaletteOpen(true)}
-          style={({ hovered, pressed }: { hovered?: boolean; pressed: boolean }) => [
-            styles.spotlightBar,
-            hovered && styles.spotlightBarHover,
-            pressed && { opacity: 0.9 },
-          ]}
-          accessibilityLabel="Open quick command search"
-        >
-          <Ionicons name="search" size={16} color="#9E9EA8" />
-          <Text style={styles.spotlightPlaceholder} numberOfLines={1}>
-            Search songs, artists, or jump anywhere...
-          </Text>
-          <View style={styles.kbdBadge}>
-            <Text style={styles.kbdText}>Ctrl K</Text>
-          </View>
-        </Pressable>
+        {/* Hide duplicate search bar when already on Explore & Search page */}
+        {onSearchPage ? (
+          <Pressable
+            onPress={() => setCommandPaletteOpen(true)}
+            style={({ hovered }: { hovered?: boolean }) => [
+              styles.commandQuickChip,
+              hovered && styles.navCircleHover,
+            ]}
+            accessibilityLabel="Open quick command palette"
+          >
+            <Ionicons name="flash-outline" size={14} color={Palette.brandGreen} />
+            <Text style={styles.commandQuickText}>Quick Jump</Text>
+            <View style={styles.kbdBadge}>
+              <Text style={styles.kbdText}>Ctrl K</Text>
+            </View>
+          </Pressable>
+        ) : (
+          <Pressable
+            onPress={() => setCommandPaletteOpen(true)}
+            style={({ hovered, pressed }: { hovered?: boolean; pressed: boolean }) => [
+              styles.spotlightBar,
+              hovered && styles.spotlightBarHover,
+              pressed && { opacity: 0.9 },
+            ]}
+            accessibilityLabel="Open quick command search"
+          >
+            <Ionicons name="search" size={16} color="#9E9EA8" />
+            <Text style={styles.spotlightPlaceholder} numberOfLines={1}>
+              Search songs, artists, or jump anywhere...
+            </Text>
+            <View style={styles.kbdBadge}>
+              <Text style={styles.kbdText}>Ctrl K</Text>
+            </View>
+          </Pressable>
+        )}
       </View>
 
       <View style={styles.rightGroup}>
@@ -208,6 +227,22 @@ const styles = StyleSheet.create({
   spotlightBarHover: {
     backgroundColor: '#23232C',
     borderColor: 'rgba(255,255,255,0.18)',
+  },
+  commandQuickChip: {
+    marginLeft: 6,
+    height: 32,
+    paddingLeft: 11,
+    paddingRight: 6,
+    borderRadius: Radii.pill,
+    backgroundColor: 'rgba(255,255,255,0.06)',
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 7,
+  },
+  commandQuickText: {
+    fontFamily: FontFamily.semiBold,
+    fontSize: 12,
+    color: '#D1D1DA',
   },
   spotlightPlaceholder: {
     flex: 1,
