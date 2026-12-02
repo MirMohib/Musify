@@ -135,7 +135,7 @@ class ExpoAudioBackend implements AudioBackend {
   async seekTo(positionMs: number): Promise<void> {
     if (!this.player) return;
     const seconds = Math.max(0, positionMs / 1000);
-    await this.player.seekTo(seconds);
+    await this.player.seekTo(seconds, 0, 0);
   }
 
   async setVolume(volume: number): Promise<void> {

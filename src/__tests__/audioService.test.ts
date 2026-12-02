@@ -1,15 +1,18 @@
 import * as ExpoAudio from 'expo-audio';
 
 import { audioService } from '@/services/audio/AudioService';
+import { usePlayerStore } from '@/store/usePlayerStore';
 import type { Track } from '@/types/music';
 
-describe('AudioService lock-screen metadata', () => {
+describe('AudioService lock-screen metadata & seeking', () => {
   const mockPlayer = (
     ExpoAudio as unknown as {
       __mockPlayer: {
         replace: jest.Mock;
         setActiveForLockScreen: jest.Mock;
         play: jest.Mock;
+        seekTo: jest.Mock;
+        addListener: jest.Mock;
       };
     }
   ).__mockPlayer;
@@ -68,5 +71,55 @@ describe('AudioService lock-screen metadata', () => {
       albumTitle: 'Audius Album',
       artworkUrl: 'https://img.audius.co/cover.jpg',
     });
+  });
+
+  it('seeks with zero tolerance and prevents stale status ticks from snapping positionMs back', async () => {
+    await audioService.dispose();
+    jest.clearAllMocks();
+
+    const track: Track = {
+      id: 'custom:seek-test',
+      sourceId: 'custom',
+      sourceTrackId: 'seek-test',
+      title: 'Seek Test Track',
+      artist: 'Test Artist',
+      durationMs: 240000,
+      streamUrl: 'https://example.com/stream/seek-test',
+      isDownloadable: true,
+    };
+
+    await audioService.loadAndPlay(track.streamUrl!, track);
+    const statusCallback = mockPlayer.addListener.mock.calls.find(
+      (call) => call[0] === 'playbackStatusUpdate'
+    )?.[1] as ((status: Record<string, unknown>) => void) | undefined;
+    expect(statusCallback).toBeDefined();
+
+    usePlayerStore.getState().initAudio();
+    await usePlayerStore.getState().seekTo(120000);
+
+    expect(mockPlayer.seekTo).toHaveBeenCalledWith(120, 0, 0);
+    expect(usePlayerStore.getState().positionMs).toBe(120000);
+
+    // Simulate a stale pre-seek 250ms tick arriving while buffering new byte offset
+    statusCallback?.({
+      isLoaded: true,
+      playing: true,
+      isBuffering: true,
+      currentTime: 8,
+      duration: 240,
+      didJustFinish: false,
+    });
+    expect(usePlayerStore.getState().positionMs).toBe(120000);
+
+    // Simulate stream catching up to the sought position
+    statusCallback?.({
+      isLoaded: true,
+      playing: true,
+      isBuffering: false,
+      currentTime: 120.4,
+      duration: 240,
+      didJustFinish: false,
+    });
+    expect(usePlayerStore.getState().positionMs).toBe(120400);
   });
 });

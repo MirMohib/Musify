@@ -51,7 +51,9 @@ export function DesktopPlayerBar() {
 
   const [volWidth, setVolWidth] = useState(96);
   const [volHovered, setVolHovered] = useState(false);
+  const [volDragging, setVolDragging] = useState(false);
   const [prevVolume, setPrevVolume] = useState(1);
+  const volPointerIdRef = React.useRef<number | null>(null);
 
   const isLiked = Boolean(currentTrack && likedTrackIds.includes(currentTrack.id));
 
@@ -366,32 +368,85 @@ export function DesktopPlayerBar() {
           />
         </Pressable>
 
-        <Pressable
-          onHoverIn={() => setVolHovered(true)}
-          onHoverOut={() => setVolHovered(false)}
+        <View
           onLayout={(e: LayoutChangeEvent) => setVolWidth(e.nativeEvent.layout.width)}
-          onPress={(evt) => {
-            const ratio = Math.max(
-              0,
-              Math.min(1, evt.nativeEvent.locationX / Math.max(1, volWidth))
-            );
-            applyVolume(ratio);
-          }}
-          style={styles.volTrackWrap}
+          style={[
+            styles.volTrackWrap,
+            Platform.OS === 'web' &&
+              ({ cursor: 'pointer', touchAction: 'none', userSelect: 'none' } as never),
+          ]}
           accessibilityLabel="Volume slider"
+          {...(Platform.OS === 'web'
+            ? ({
+                onPointerEnter: () => setVolHovered(true),
+                onPointerLeave: () => setVolHovered(false),
+                onPointerDown: (e: {
+                  pointerId: number;
+                  clientX: number;
+                  currentTarget: {
+                    getBoundingClientRect: () => { left: number; width: number };
+                    setPointerCapture?: (id: number) => void;
+                  };
+                  stopPropagation: () => void;
+                  preventDefault: () => void;
+                }) => {
+                  e.stopPropagation();
+                  e.preventDefault();
+                  volPointerIdRef.current = e.pointerId;
+                  e.currentTarget.setPointerCapture?.(e.pointerId);
+                  setVolDragging(true);
+                  const rect = e.currentTarget.getBoundingClientRect();
+                  const w = Math.max(1, rect.width || volWidth);
+                  applyVolume((e.clientX - rect.left) / w);
+                },
+                onPointerMove: (e: {
+                  pointerId: number;
+                  clientX: number;
+                  currentTarget: {
+                    getBoundingClientRect: () => { left: number; width: number };
+                  };
+                }) => {
+                  if (volPointerIdRef.current !== e.pointerId) return;
+                  const rect = e.currentTarget.getBoundingClientRect();
+                  const w = Math.max(1, rect.width || volWidth);
+                  applyVolume((e.clientX - rect.left) / w);
+                },
+                onPointerUp: (e: {
+                  pointerId: number;
+                  clientX: number;
+                  currentTarget: {
+                    getBoundingClientRect: () => { left: number; width: number };
+                    releasePointerCapture?: (id: number) => void;
+                  };
+                }) => {
+                  if (volPointerIdRef.current !== e.pointerId) return;
+                  volPointerIdRef.current = null;
+                  e.currentTarget.releasePointerCapture?.(e.pointerId);
+                  setVolDragging(false);
+                  const rect = e.currentTarget.getBoundingClientRect();
+                  const w = Math.max(1, rect.width || volWidth);
+                  applyVolume((e.clientX - rect.left) / w);
+                },
+                onPointerCancel: () => {
+                  volPointerIdRef.current = null;
+                  setVolDragging(false);
+                },
+              } as Record<string, unknown>)
+            : {})}
         >
-          <View style={styles.volTrackBg}>
+          <View pointerEvents="none" style={[styles.volTrackBg, (volHovered || volDragging) && { height: 5 }]}>
             <View
+              pointerEvents="none"
               style={[
                 styles.volTrackFill,
                 {
                   width: `${Math.round(volume * 100)}%`,
-                  backgroundColor: volHovered ? Palette.brandGreen : Palette.white,
+                  backgroundColor: volHovered || volDragging ? Palette.brandGreen : Palette.white,
                 },
               ]}
             />
           </View>
-        </Pressable>
+        </View>
 
         <Pressable
           onPress={() => router.push('/player')}

@@ -65,6 +65,11 @@ interface PlayerState {
 let sleepTimerHandle: ReturnType<typeof setTimeout> | null = null;
 let audioUnsubscribe: (() => void) | null = null;
 let playRequestSeq = 0;
+let pendingSeek: { targetMs: number; until: number } | null = null;
+
+function getActivePendingSeek(): { targetMs: number; until: number } | null {
+  return pendingSeek && Date.now() < pendingSeek.until ? pendingSeek : null;
+}
 
 function stripDeletedDownloadAssets(track: Track, deletedIds: Set<string>): Track {
   if (!deletedIds.has(track.id)) return track;
@@ -100,10 +105,20 @@ export const usePlayerStore = create<PlayerState>((set, get) => ({
     audioUnsubscribe?.();
     audioUnsubscribe = audioService.subscribe((status) => {
       const current = get().currentTrack;
+      let effectivePositionMs = status.positionMs;
+      if (pendingSeek) {
+        const caughtUp = Math.abs(status.positionMs - pendingSeek.targetMs) <= 1500;
+        if (caughtUp || Date.now() >= pendingSeek.until) {
+          pendingSeek = null;
+        } else {
+          effectivePositionMs = pendingSeek.targetMs;
+        }
+      }
+
       set({
         isPlaying: status.isPlaying,
         isBuffering: status.isBuffering,
-        positionMs: status.positionMs,
+        positionMs: effectivePositionMs,
         durationMs: status.durationMs > 0 ? status.durationMs : current?.durationMs ?? 0,
         playbackError: status.error,
       });
@@ -132,6 +147,7 @@ export const usePlayerStore = create<PlayerState>((set, get) => ({
   playTrack: async (track, queue, contextTitle, options) => {
     get().initAudio();
     const requestSeq = ++playRequestSeq;
+    pendingSeek = null;
     const activeQueue = queue && queue.length > 0 ? queue : [track];
     const foundIndex = activeQueue.findIndex((t) => t.id === track.id);
     const nextIndex = foundIndex >= 0 ? foundIndex : 0;
@@ -170,6 +186,11 @@ export const usePlayerStore = create<PlayerState>((set, get) => ({
 
       await audioService.loadAndPlay(playableUri, track);
       if (requestSeq !== playRequestSeq) return;
+
+      const activeSeek = getActivePendingSeek();
+      if (activeSeek) {
+        await audioService.seekTo(activeSeek.targetMs);
+      }
 
       useLibraryStore.getState().recordPlayed(track).catch(() => {});
       set({ isPlaying: true, isBuffering: false, loadedTrackId: track.id });
@@ -334,8 +355,11 @@ export const usePlayerStore = create<PlayerState>((set, get) => ({
   },
 
   seekTo: async (positionMs) => {
-    set({ positionMs });
-    await audioService.seekTo(positionMs);
+    get().initAudio();
+    const targetMs = Math.max(0, Math.round(positionMs));
+    pendingSeek = { targetMs, until: Date.now() + 1800 };
+    set({ positionMs: targetMs });
+    await audioService.seekTo(targetMs);
   },
 
   toggleShuffle: () => {

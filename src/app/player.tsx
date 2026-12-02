@@ -40,12 +40,23 @@ const PLAYBACK_RATES = [0.75, 1, 1.25, 1.5, 2];
  * Isolated seek bar wrapper so 250ms audio timer updates only re-render SeekSlider,
  * keeping FullPlayerScreen artwork, gradients, and buttons completely stable.
  */
-const PlayerSeekSection = React.memo(function PlayerSeekSection() {
+const PlayerSeekSection = React.memo(function PlayerSeekSection({
+  onScrubChange,
+}: {
+  onScrubChange?: (scrubbing: boolean) => void;
+}) {
   const positionMs = usePlayerStore((s) => s.positionMs);
   const durationMs = usePlayerStore((s) => s.durationMs);
   const seekTo = usePlayerStore((s) => s.seekTo);
 
-  return <SeekSlider positionMs={positionMs} durationMs={durationMs} onSeek={seekTo} />;
+  return (
+    <SeekSlider
+      positionMs={positionMs}
+      durationMs={durationMs}
+      onSeek={seekTo}
+      onScrubChange={onScrubChange}
+    />
+  );
 });
 
 export default function FullPlayerScreen() {
@@ -79,6 +90,7 @@ export default function FullPlayerScreen() {
   const [timerOpen, setTimerOpen] = useState(false);
   const [infoExpanded, setInfoExpanded] = useState(false);
   const [playbackRate, setPlaybackRate] = useState(1);
+  const [isScrubbing, setIsScrubbing] = useState(false);
 
   const [artScale] = useState(() => new Animated.Value(isPlaying ? 1 : 0.92));
 
@@ -179,6 +191,7 @@ export default function FullPlayerScreen() {
       <ArtworkColorSampler track={currentTrack} />
 
       <ScrollView
+        scrollEnabled={!isScrubbing}
         contentContainerStyle={[
           styles.scrollContent,
           {
@@ -272,7 +285,7 @@ export default function FullPlayerScreen() {
 
         {/* Seek Bar */}
         <View style={styles.sliderWrap}>
-          <PlayerSeekSection />
+          <PlayerSeekSection onScrubChange={setIsScrubbing} />
         </View>
 
         {/* 5 Transport Controls: Repeat | Previous | Play/Pause | Next | Sleep Timer */}

@@ -16,6 +16,7 @@ class WebAudioBackend implements AudioBackend {
   private lastFinishTrackId: string | null = null;
   private desiredVolume = 1;
   private desiredRate = 1;
+  private pendingSeekSec: number | null = null;
   private initialized = false;
 
   async initialize(): Promise<void> {
@@ -48,7 +49,9 @@ class WebAudioBackend implements AudioBackend {
     const mapped: AudioPlaybackStatus = {
       isLoaded: Boolean(audio && audio.readyState >= 1),
       isPlaying: Boolean(audio && !audio.paused && !audio.ended),
-      isBuffering: Boolean(audio && audio.readyState > 0 && audio.readyState < 3 && !audio.paused),
+      isBuffering: Boolean(
+        audio && (audio.seeking || (audio.readyState > 0 && audio.readyState < 3 && !audio.paused))
+      ),
       positionMs: Math.max(0, Math.round(currentSec * 1000)),
       durationMs: Math.max(0, Math.round(durationSec * 1000)),
       didJustFinish: false,
@@ -78,7 +81,20 @@ class WebAudioBackend implements AudioBackend {
     el.addEventListener('pause', sync);
     el.addEventListener('playing', sync);
     el.addEventListener('waiting', sync);
-    el.addEventListener('loadedmetadata', sync);
+    el.addEventListener('seeking', sync);
+    el.addEventListener('seeked', sync);
+    el.addEventListener('loadedmetadata', () => {
+      if (this.pendingSeekSec !== null) {
+        const target = this.pendingSeekSec;
+        this.pendingSeekSec = null;
+        try {
+          el.currentTime = target;
+        } catch {
+          // Ignore seek errors on non-seekable streams
+        }
+      }
+      sync();
+    });
     el.addEventListener('durationchange', sync);
     el.addEventListener('ended', () => {
       const didJustFinish =
@@ -105,6 +121,7 @@ class WebAudioBackend implements AudioBackend {
     const el = this.ensureAudioElement();
     this.currentTrackId = track.id;
     this.lastFinishTrackId = null;
+    this.pendingSeekSec = null;
 
     el.src = uri;
     el.load();
@@ -143,9 +160,23 @@ class WebAudioBackend implements AudioBackend {
   }
 
   async seekTo(positionMs: number): Promise<void> {
-    if (!this.audio) return;
-    this.audio.currentTime = Math.max(0, positionMs / 1000);
-    this.emitStatus();
+    const targetSec = Math.max(0, positionMs / 1000);
+    if (!this.audio) {
+      this.pendingSeekSec = targetSec;
+      return;
+    }
+    if (this.audio.readyState === 0) {
+      this.pendingSeekSec = targetSec;
+      this.emitStatus({ positionMs: Math.round(targetSec * 1000) });
+      return;
+    }
+    this.pendingSeekSec = null;
+    try {
+      this.audio.currentTime = targetSec;
+    } catch {
+      // Ignore DOMException if media is temporarily not seekable
+    }
+    this.emitStatus({ positionMs: Math.round(targetSec * 1000) });
   }
 
   async setVolume(volume: number): Promise<void> {
@@ -170,6 +201,7 @@ class WebAudioBackend implements AudioBackend {
   }
 
   async dispose(): Promise<void> {
+    this.pendingSeekSec = null;
     if (this.audio) {
       this.audio.pause();
       this.audio.removeAttribute('src');
