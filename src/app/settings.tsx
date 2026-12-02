@@ -17,6 +17,7 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { DockedMiniPlayerFooter } from '@/components/DockedMiniPlayerFooter';
 import { ProfileAvatar } from '@/components/ProfileAvatar';
 import { FontFamily, Palette, Radii, Spacing } from '@/constants/theme';
+import { useIsDesktop } from '@/hooks/useIsDesktop';
 import {
   exportLibraryBackup,
   importLibraryBackupFromFile,
@@ -41,6 +42,7 @@ export default function SettingsScreen() {
   const router = useRouter();
   const insets = useSafeAreaInsets();
   const theme = useAppTheme();
+  const { isDesktop } = useIsDesktop();
 
   const settings = useSettingsStore((s) => s.settings);
   const profile = useSettingsStore((s) => s.profile);
@@ -378,23 +380,34 @@ export default function SettingsScreen() {
 
   return (
     <View style={[styles.root, { backgroundColor: theme.background }]}>
-      <View
-        style={[
-          styles.headerBar,
-          {
-            paddingTop: insets.top + 8,
-            backgroundColor: theme.surfaceElevated,
-          },
-        ]}
-      >
-        <Pressable onPress={() => router.back()} hitSlop={10}>
-          <Ionicons name="chevron-back" size={24} color={theme.text} />
-        </Pressable>
-        <Text style={[styles.headerTitle, { color: theme.text }]}>Settings</Text>
-        <View style={{ width: 24 }} />
-      </View>
+      {!isDesktop && (
+        <View
+          style={[
+            styles.headerBar,
+            {
+              paddingTop: insets.top + 8,
+              backgroundColor: theme.surfaceElevated,
+            },
+          ]}
+        >
+          <Pressable onPress={() => router.back()} hitSlop={10}>
+            <Ionicons name="chevron-back" size={24} color={theme.text} />
+          </Pressable>
+          <Text style={[styles.headerTitle, { color: theme.text }]}>Settings</Text>
+          <View style={{ width: 24 }} />
+        </View>
+      )}
 
-      <ScrollView contentContainerStyle={styles.list} showsVerticalScrollIndicator={false}>
+      <ScrollView
+        contentContainerStyle={[
+          styles.list,
+          isDesktop && { maxWidth: 820, width: '100%', alignSelf: 'center', paddingTop: Spacing.lg },
+        ]}
+        showsVerticalScrollIndicator={false}
+      >
+        {isDesktop && (
+          <Text style={[styles.desktopPageTitle, { color: theme.text }]}>Settings</Text>
+        )}
         <Pressable
           onPress={() => router.push('/profile')}
           style={[styles.profileRow, { backgroundColor: theme.surfaceElevated }]}
@@ -545,6 +558,12 @@ const styles = StyleSheet.create({
   headerTitle: {
     fontFamily: FontFamily.bold,
     fontSize: 17,
+  },
+  desktopPageTitle: {
+    fontFamily: FontFamily.bold,
+    fontSize: 28,
+    letterSpacing: -0.6,
+    marginBottom: Spacing.md,
   },
   list: {
     paddingHorizontal: Spacing.lg,

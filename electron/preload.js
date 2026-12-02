@@ -1,11 +1,19 @@
 const { contextBridge, ipcRenderer } = require('electron');
 
-const pkg = require('./package.json');
+function safeGetMetadata() {
+  try {
+    return ipcRenderer.sendSync('ota:getMetadataSync');
+  } catch {
+    return null;
+  }
+}
+
+const initialMeta = safeGetMetadata();
 
 contextBridge.exposeInMainWorld('electronAPI', {
   isElectron: true,
   platform: process.platform,
-  appVersion: pkg.version || '1.0.0',
+  appVersion: (initialMeta && initialMeta.appVersion) || '1.0.0',
   storage: {
     load: () => ipcRenderer.invoke('db:load'),
     save: (serialized) => ipcRenderer.invoke('db:save', serialized),
@@ -25,7 +33,7 @@ contextBridge.exposeInMainWorld('electronAPI', {
     getDownloadsTotalBytes: () => ipcRenderer.invoke('downloads:totalBytes'),
   },
   updates: {
-    getMetadataSync: () => ipcRenderer.sendSync('ota:getMetadataSync'),
+    getMetadataSync: () => safeGetMetadata(),
     check: () => ipcRenderer.invoke('ota:check'),
     downloadAndApply: (reloadImmediately = true) =>
       ipcRenderer.invoke('ota:downloadAndApply', reloadImmediately),

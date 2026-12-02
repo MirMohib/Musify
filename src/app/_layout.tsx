@@ -15,6 +15,7 @@ import { SafeAreaProvider } from 'react-native-safe-area-context';
 import { AppEntranceLoader } from '@/components/AppEntranceLoader';
 import { AppUpdateBanner } from '@/components/AppUpdateBanner';
 import { DesktopShell } from '@/components/desktop/DesktopShell';
+import { WebAlertHost } from '@/components/desktop/WebAlertHost';
 import { useIsDesktop } from '@/hooks/useIsDesktop';
 import { useAppUpdateStore } from '@/store/useAppUpdateStore';
 import { useDownloadStore } from '@/store/useDownloadStore';
@@ -220,6 +221,7 @@ export default function RootLayout() {
         (useDesktopChrome ? <DesktopShell>{stackContent}</DesktopShell> : stackContent)}
 
       {coreReady && entranceFinished && <AppUpdateBanner />}
+      <WebAlertHost />
 
       {!entranceFinished && (
         <AppEntranceLoader

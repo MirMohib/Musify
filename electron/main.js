@@ -672,6 +672,10 @@ function createWindow() {
     Menu.setApplicationMenu(null);
   }
 
+  mainWindow.webContents.on('preload-error', (_event, preloadPath, error) => {
+    console.error('Preload error:', preloadPath, error);
+  });
+
   mainWindow.webContents.setWindowOpenHandler(({ url }) => {
     if (url.startsWith('http://127.0.0.1:')) {
       return { action: 'allow' };
