@@ -19,6 +19,7 @@ import { DesktopShell } from '@/components/desktop/DesktopShell';
 import { WebAlertHost } from '@/components/desktop/WebAlertHost';
 import { useIsDesktop } from '@/hooks/useIsDesktop';
 import { useAppUpdateStore } from '@/store/useAppUpdateStore';
+import { useAuthStore } from '@/store/useAuthStore';
 import { useDownloadStore } from '@/store/useDownloadStore';
 import { useLibraryStore } from '@/store/useLibraryStore';
 import { usePlayerStore } from '@/store/usePlayerStore';
@@ -48,6 +49,7 @@ export default function RootLayout() {
   const hydrateSettings = useSettingsStore((s) => s.hydrate);
   const hydrateLibrary = useLibraryStore((s) => s.hydrate);
   const hydrateDownloads = useDownloadStore((s) => s.hydrate);
+  const hydrateAuth = useAuthStore((s) => s.hydrate);
   const isLoadingFeed = useLibraryStore((s) => s.isLoadingFeed);
   const isScanningDevice = useLibraryStore((s) => s.isScanningDevice);
   const initAudio = usePlayerStore((s) => s.initAudio);
@@ -74,6 +76,7 @@ export default function RootLayout() {
       try {
         await hydrateSettings();
         await Promise.all([hydrateLibrary(), hydrateDownloads()]);
+        await hydrateAuth();
         initAudio();
       } finally {
         if (mounted) {
@@ -85,7 +88,7 @@ export default function RootLayout() {
     return () => {
       mounted = false;
     };
-  }, [hydrateSettings, hydrateLibrary, hydrateDownloads, initAudio]);
+  }, [hydrateSettings, hydrateLibrary, hydrateDownloads, hydrateAuth, initAudio]);
 
   const handleLoaderLayout = useCallback(() => {
     SplashScreen.hideAsync().catch(() => {});
@@ -98,7 +101,8 @@ export default function RootLayout() {
   useEffect(() => {
     if (!storesReady) return;
     const inOnboarding = segments[0] === 'onboarding';
-    if (!onboarded && !inOnboarding) {
+    const inAuth = (segments[0] as string) === 'auth';
+    if (!onboarded && !inOnboarding && !inAuth) {
       router.replace('/onboarding/start');
     } else if (onboarded && inOnboarding) {
       router.replace('/(tabs)');
@@ -117,6 +121,7 @@ export default function RootLayout() {
     const sub = AppState.addEventListener('change', (nextState) => {
       if (nextState === 'active') {
         checkUpdatesInBackground().catch(() => {});
+        useAuthStore.getState().syncNow().catch(() => {});
       }
     });
     return () => sub.remove();
@@ -139,7 +144,10 @@ export default function RootLayout() {
   }
 
   const useDesktopChrome =
-    isDesktop && segments[0] !== 'onboarding' && segments[0] !== 'player';
+    isDesktop &&
+    segments[0] !== 'onboarding' &&
+    segments[0] !== 'player' &&
+    (segments[0] as string) !== 'auth';
 
   const stackContent = (
     <Stack
@@ -157,6 +165,13 @@ export default function RootLayout() {
       <Stack.Screen name="recents" />
       <Stack.Screen name="profile" />
       <Stack.Screen name="settings" />
+      <Stack.Screen
+        name="auth"
+        options={{
+          presentation: 'modal',
+          animation: 'fade',
+        }}
+      />
       <Stack.Screen name="onboarding/start" options={{ animation: 'fade' }} />
       <Stack.Screen name="onboarding/signup" />
       <Stack.Screen name="onboarding/choose-artists" />

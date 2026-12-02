@@ -16,6 +16,7 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { ProfileAvatar } from '@/components/ProfileAvatar';
 import { FontFamily, Palette, Spacing } from '@/constants/theme';
+import { useAuthStore } from '@/store/useAuthStore';
 import { useLibraryStore } from '@/store/useLibraryStore';
 import { useAppTheme, useSettingsStore } from '@/store/useSettingsStore';
 
@@ -30,6 +31,7 @@ export function ProfileDrawer() {
   const visible = useSettingsStore((s) => s.isProfileDrawerOpen);
   const closeDrawer = useSettingsStore((s) => s.closeProfileDrawer);
   const profile = useSettingsStore((s) => s.profile);
+  const authUser = useAuthStore((s) => s.user);
   const rescanDeviceMusic = useLibraryStore((s) => s.rescanDeviceMusic);
   const isScanningDevice = useLibraryStore((s) => s.isScanningDevice);
 
@@ -68,6 +70,11 @@ export function ProfileDrawer() {
     subtitle?: string;
     onPress: () => void;
   }[] = [
+    {
+      icon: authUser ? 'cloud-done-outline' : 'log-in-outline',
+      label: authUser ? 'Cloud Account (Synced)' : 'Sign in / Create account',
+      onPress: () => navigateAndClose(authUser ? '/profile' : '/auth'),
+    },
     {
       icon: 'trending-up-outline',
       label: 'Listening stats',

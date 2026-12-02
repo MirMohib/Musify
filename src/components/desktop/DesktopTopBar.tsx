@@ -5,6 +5,7 @@ import { Pressable, StyleSheet, Text, View } from 'react-native';
 
 import { ProfileAvatar } from '@/components/ProfileAvatar';
 import { FontFamily, Palette, Radii, Spacing } from '@/constants/theme';
+import { useAuthStore } from '@/store/useAuthStore';
 import { useDesktopUiStore } from '@/store/useDesktopUiStore';
 import { useSettingsStore } from '@/store/useSettingsStore';
 
@@ -14,6 +15,8 @@ export function DesktopTopBar() {
   const onSearchPage = pathname.startsWith('/search');
   const profile = useSettingsStore((s) => s.profile);
   const offlineOnly = useSettingsStore((s) => s.settings.offlineOnly);
+  const authUser = useAuthStore((s) => s.user);
+  const isSyncing = useAuthStore((s) => s.isSyncing);
 
   const rightPanelOpen = useDesktopUiStore((s) => s.rightPanelOpen);
   const rightPanelTab = useDesktopUiStore((s) => s.rightPanelTab);
@@ -160,6 +163,21 @@ export function DesktopTopBar() {
           <Ionicons name="settings-outline" size={16} color="#D8D8E2" />
         </Pressable>
 
+        {!authUser && (
+          <Pressable
+            onPress={() => router.push('/auth' as never)}
+            style={({ hovered, pressed }: { hovered?: boolean; pressed: boolean }) => [
+              styles.signInPill,
+              hovered && { backgroundColor: '#1ED760' },
+              pressed && { opacity: 0.85 },
+            ]}
+            accessibilityLabel="Sign in to Musify Cloud"
+          >
+            <Ionicons name="cloud-outline" size={14} color="#09090D" />
+            <Text style={styles.signInPillText}>Sign In</Text>
+          </Pressable>
+        )}
+
         <Pressable
           onPress={() => router.push('/profile')}
           style={({ hovered, pressed }: { hovered?: boolean; pressed: boolean }) => [
@@ -173,6 +191,13 @@ export function DesktopTopBar() {
           <Text style={styles.profileName} numberOfLines={1}>
             {profile.name}
           </Text>
+          {authUser && (
+            <Ionicons
+              name={isSyncing ? 'sync-outline' : 'cloud-done'}
+              size={13}
+              color={Palette.brandGreen}
+            />
+          )}
         </Pressable>
       </View>
     </View>
@@ -321,6 +346,20 @@ const styles = StyleSheet.create({
     backgroundColor: 'rgba(255,255,255,0.06)',
     alignItems: 'center',
     justifyContent: 'center',
+  },
+  signInPill: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 5,
+    paddingHorizontal: 13,
+    height: 32,
+    borderRadius: Radii.pill,
+    backgroundColor: Palette.brandGreen,
+  },
+  signInPillText: {
+    fontFamily: FontFamily.bold,
+    fontSize: 12,
+    color: '#09090D',
   },
   profilePill: {
     flexDirection: 'row',

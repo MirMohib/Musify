@@ -121,17 +121,32 @@ export default function StartScreen() {
 
           <View style={styles.body}>
             <Text style={styles.headline}>
-              Your Music.{'\n'}Free &amp; Offline-First.
+              Your Music.{'\n'}Synced Everywhere.
             </Text>
             <Text style={styles.subtitle}>
-              Stream custom &amp; open music sources, play local audio files, and keep your entire collection private on your device—no account required.
+              Sign in to sync your playlists, liked songs, and followed artists across Mobile &amp; Desktop—or use Musify 100% offline on this device.
             </Text>
 
             <Pressable
-              onPress={() => router.push('/onboarding/signup')}
+              onPress={() =>
+                router.push({ pathname: '/auth' as never, params: { from: 'onboarding' } })
+              }
               style={({ pressed }) => [styles.primaryBtn, pressed && { opacity: 0.86 }]}
             >
-              <Text style={styles.primaryBtnText}>Set up profile</Text>
+              <Text style={styles.primaryBtnText}>Sign in or Create Account</Text>
+            </Pressable>
+
+            <Pressable
+              onPress={() => router.push('/onboarding/signup')}
+              style={({ pressed }) => [styles.outlineBtn, pressed && { opacity: 0.78 }]}
+            >
+              <Ionicons
+                name="person-outline"
+                size={19}
+                color={Palette.offWhite}
+                style={styles.btnIcon}
+              />
+              <Text style={styles.outlineBtnText}>Set up local offline profile</Text>
             </Pressable>
 
             <Pressable

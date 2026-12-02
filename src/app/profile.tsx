@@ -22,6 +22,7 @@ import {
   exportLibraryBackup,
   importLibraryBackupFromFile,
 } from '@/services/storage/backup';
+import { useAuthStore } from '@/store/useAuthStore';
 import { useLibraryStore } from '@/store/useLibraryStore';
 import { useAppTheme, useSettingsStore } from '@/store/useSettingsStore';
 import { hexWithAlpha } from '@/utils/format';
@@ -32,6 +33,12 @@ export default function ProfileScreen() {
   const theme = useAppTheme();
   const profile = useSettingsStore((s) => s.profile);
   const updateProfile = useSettingsStore((s) => s.updateProfile);
+  const authUser = useAuthStore((s) => s.user);
+  const isSyncing = useAuthStore((s) => s.isSyncing);
+  const lastSyncedAt = useAuthStore((s) => s.lastSyncedAt);
+  const syncError = useAuthStore((s) => s.syncError);
+  const syncNow = useAuthStore((s) => s.syncNow);
+  const signOut = useAuthStore((s) => s.signOut);
   const refreshDiscovery = useLibraryStore((s) => s.refreshDiscovery);
   const playlists = useLibraryStore((s) => s.playlists);
   const likedTrackIds = useLibraryStore((s) => s.likedTrackIds);
@@ -121,7 +128,11 @@ export default function ProfileScreen() {
             />
             <Text style={[styles.userName, { color: theme.text }]}>{profile.name}</Text>
             <Text style={[styles.profileBadge, { color: theme.textSecondary }]}>
-              {profile.isGuest ? 'Guest Profile · Stored on device' : 'Local Profile · Stored on device'}
+              {authUser
+                ? `${authUser.email} · Cloud Synced`
+                : profile.isGuest
+                  ? 'Guest Profile · Stored on device'
+                  : 'Local Profile · Stored on device'}
             </Text>
             <View style={styles.actionPills}>
               <Pressable
@@ -173,6 +184,86 @@ export default function ProfileScreen() {
             </View>
           </View>
         )}
+
+        <View style={styles.backupCardWrap}>
+          <View style={[styles.backupCard, { backgroundColor: theme.surfaceElevated }]}>
+            <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }}>
+              <Ionicons
+                name={authUser ? 'cloud-done' : 'cloud-outline'}
+                size={19}
+                color={Palette.brandGreen}
+              />
+              <Text style={[styles.backupTitle, { color: theme.text }]}>
+                {authUser ? 'Musify Cloud Account' : 'Sign In & Sync Everywhere'}
+              </Text>
+            </View>
+            <Text style={[styles.backupSub, { color: theme.textSecondary }]}>
+              {authUser
+                ? `Signed in as ${authUser.email}. ${
+                    isSyncing
+                      ? 'Syncing changes...'
+                      : syncError
+                        ? `Sync notice: ${syncError}`
+                        : lastSyncedAt
+                          ? `Last synced at ${new Date(lastSyncedAt).toLocaleTimeString([], {
+                              hour: '2-digit',
+                              minute: '2-digit',
+                            })}.`
+                          : 'Your playlists, likes & followed artists sync automatically.'
+                  }`
+                : 'Sign in or create a free account to keep your playlists, liked songs, and followed artists synced across Mobile & Desktop.'}
+            </Text>
+            <View style={styles.backupActions}>
+              {authUser ? (
+                <>
+                  <Pressable
+                    onPress={() => void syncNow()}
+                    disabled={isSyncing}
+                    style={[styles.backupBtn, { backgroundColor: Palette.brandGreen }]}
+                  >
+                    <Ionicons name="sync-outline" size={16} color="#121212" />
+                    <Text style={styles.backupBtnPrimaryText}>
+                      {isSyncing ? 'Syncing...' : 'Sync Now'}
+                    </Text>
+                  </Pressable>
+                  <Pressable
+                    onPress={() =>
+                      Alert.alert(
+                        'Sign Out',
+                        `Sign out of ${authUser.email}? Local & downloaded songs stay safe on this device.`,
+                        [
+                          { text: 'Cancel', style: 'cancel' },
+                          {
+                            text: 'Sign Out',
+                            style: 'destructive',
+                            onPress: () => {
+                              void signOut();
+                            },
+                          },
+                        ]
+                      )
+                    }
+                    style={[
+                      styles.backupBtn,
+                      { borderWidth: 1, borderColor: hexWithAlpha(theme.text, 0.3) },
+                    ]}
+                  >
+                    <Ionicons name="log-out-outline" size={16} color={theme.text} />
+                    <Text style={[styles.backupBtnText, { color: theme.text }]}>Sign Out</Text>
+                  </Pressable>
+                </>
+              ) : (
+                <Pressable
+                  onPress={() => router.push('/auth' as never)}
+                  style={[styles.backupBtn, { backgroundColor: Palette.brandGreen }]}
+                >
+                  <Ionicons name="log-in-outline" size={16} color="#121212" />
+                  <Text style={styles.backupBtnPrimaryText}>Sign In or Create Account</Text>
+                </Pressable>
+              )}
+            </View>
+          </View>
+        </View>
 
         <View style={styles.backupCardWrap}>
           <View style={[styles.backupCard, { backgroundColor: theme.surfaceElevated }]}>

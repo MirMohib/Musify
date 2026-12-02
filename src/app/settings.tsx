@@ -24,6 +24,7 @@ import {
 } from '@/services/storage/backup';
 import { getAppUpdateMetadata } from '@/services/updates/appUpdateService';
 import { useAppUpdateStore } from '@/store/useAppUpdateStore';
+import { useAuthStore } from '@/store/useAuthStore';
 import { useDownloadStore } from '@/store/useDownloadStore';
 import { useLibraryStore } from '@/store/useLibraryStore';
 import { useAppTheme, useSettingsStore } from '@/store/useSettingsStore';
@@ -49,6 +50,11 @@ export default function SettingsScreen() {
   const profile = useSettingsStore((s) => s.profile);
   const updateSettings = useSettingsStore((s) => s.updateSettings);
   const resetToOnboarding = useSettingsStore((s) => s.resetToOnboarding);
+  const authUser = useAuthStore((s) => s.user);
+  const isSyncing = useAuthStore((s) => s.isSyncing);
+  const lastSyncedAt = useAuthStore((s) => s.lastSyncedAt);
+  const syncNow = useAuthStore((s) => s.syncNow);
+  const signOut = useAuthStore((s) => s.signOut);
   const totalBytesUsed = useDownloadStore((s) => s.totalBytesUsed);
   const updateStatus = useAppUpdateStore((s) => s.status);
   const checkManually = useAppUpdateStore((s) => s.checkManually);
@@ -185,6 +191,54 @@ export default function SettingsScreen() {
   };
 
   const sections: { title: string; items: SettingRow[] }[] = [
+    {
+      title: 'Account & Cloud Sync',
+      items: authUser
+        ? [
+            {
+              icon: 'cloud-done-outline',
+              iconColor: Palette.brandGreen,
+              label: authUser.email || 'Signed-in Account',
+              value: isSyncing
+                ? 'Syncing your library with cloud...'
+                : lastSyncedAt
+                  ? `Synced · Tap to sync now`
+                  : 'Connected · Tap to sync now',
+              onPress: () => {
+                void syncNow();
+              },
+            },
+            {
+              icon: 'log-out-outline',
+              label: 'Sign Out',
+              value: 'Keep downloaded & local songs on this device',
+              onPress: () =>
+                Alert.alert(
+                  'Sign Out',
+                  `Sign out of ${authUser.email}? Your downloaded & local music will stay safe on this device.`,
+                  [
+                    { text: 'Cancel', style: 'cancel' },
+                    {
+                      text: 'Sign Out',
+                      style: 'destructive',
+                      onPress: () => {
+                        void signOut();
+                      },
+                    },
+                  ]
+                ),
+            },
+          ]
+        : [
+            {
+              icon: 'log-in-outline',
+              iconColor: Palette.brandGreen,
+              label: 'Sign In or Create Account',
+              value: 'Sync playlists, liked songs & artists across Mobile & Desktop',
+              onPress: () => router.push('/auth' as never),
+            },
+          ],
+    },
     {
       title: 'Playback',
       items: [
