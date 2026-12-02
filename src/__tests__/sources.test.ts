@@ -1,6 +1,10 @@
 import * as MediaLibrary from 'expo-media-library';
 
-import { archiveSourceProvider, mapArchiveDoc } from '@/services/sources/archiveSource';
+import {
+  archiveSourceProvider,
+  encodeArchiveFilePath,
+  mapArchiveDoc,
+} from '@/services/sources/archiveSource';
 import { audiusSourceProvider, buildAudiusMirrorCandidates, mapAudiusTrack } from '@/services/sources/audiusSource';
 import { customApiSourceProvider, mapCustomTrack } from '@/services/sources/customApiSource';
 import { hearthisSourceProvider, mapHearThisTrack } from '@/services/sources/hearthisSource';
@@ -132,11 +136,12 @@ describe('music source mappers & local scanner', () => {
       expect(track.artworkUrl).toBe('https://archive.org/services/img/cc-jazz-01');
     });
 
-    it('falls back cleanly when title or creator are missing', () => {
+    it('falls back cleanly when title or creator are missing and preserves subfolder slashes', () => {
       const track = mapArchiveDoc({ identifier: 'unknown-item' });
       expect(track.title).toBe('unknown-item');
       expect(track.artist).toBe('Internet Archive');
       expect(track.isDownloadable).toBe(true);
+      expect(encodeArchiveFilePath('CD1/01 - Blue Note.mp3')).toBe('CD1/01%20-%20Blue%20Note.mp3');
     });
   });
 
@@ -204,21 +209,21 @@ describe('music source mappers & local scanner', () => {
       global.fetch = originalFetch;
     });
 
-    it('maps downloadable tracks to download_url and respects non-downloadable flag', () => {
+    it('always prefers stream_url over HTML-gated download_url and heals stale /download/ URLs', async () => {
       const downloadable = mapHearThisTrack({
         id: '777',
         title: 'Deep House Set',
         duration: '360',
         genre: 'Deep House',
         downloadable: '1',
-        download_url: 'https://hearthis.at/dl/777.mp3',
-        stream_url: 'https://hearthis.at/stream/777',
+        download_url: 'https://hearthis.app/dj/deep-house/download/',
+        stream_url: 'https://hearthis.app/dj/deep-house/listen/?s=abc',
         artwork_url: 'https://hearthis.at/art/777.jpg',
         user: { id: 'u1', username: 'DJ Horizon' },
       });
       expect(downloadable.id).toBe('hearthis:777');
       expect(downloadable.isDownloadable).toBe(true);
-      expect(downloadable.streamUrl).toBe('https://hearthis.at/dl/777.mp3');
+      expect(downloadable.streamUrl).toBe('https://hearthis.app/dj/deep-house/listen/?s=abc');
       expect(downloadable.durationMs).toBe(360000);
 
       const streamOnly = mapHearThisTrack({
@@ -229,19 +234,37 @@ describe('music source mappers & local scanner', () => {
       });
       expect(streamOnly.isDownloadable).toBe(false);
       expect(streamOnly.streamUrl).toBe('https://hearthis.at/stream/778');
+
+      // Heal previously cached track whose streamUrl pointed to HTML /download/
+      global.fetch = jest.fn(async () => ({
+        ok: true,
+        text: async () =>
+          JSON.stringify({
+            id: '777',
+            title: 'Deep House Set',
+            stream_url: 'https://hearthis.app/dj/deep-house/listen/?s=fresh',
+          }),
+      })) as unknown as typeof fetch;
+
+      const healed = await hearthisSourceProvider.getStreamUrl({
+        ...downloadable,
+        streamUrl: 'https://hearthis.app/dj/deep-house/download/',
+      });
+      expect(healed).toBe('https://hearthis.app/dj/deep-house/listen/?s=fresh');
     });
 
     it('searches HearThis.at search endpoint', async () => {
       global.fetch = jest.fn(async () => ({
         ok: true,
-        json: async () => [
-          {
-            id: '900',
-            title: 'Ambient Mix',
-            stream_url: 'https://hearthis.at/stream/900',
-            user: { username: 'AmbientLab' },
-          },
-        ],
+        text: async () =>
+          JSON.stringify([
+            {
+              id: '900',
+              title: 'Ambient Mix',
+              stream_url: 'https://hearthis.at/stream/900',
+              user: { username: 'AmbientLab' },
+            },
+          ]),
       })) as unknown as typeof fetch;
 
       const results = await hearthisSourceProvider.search('ambient', 5);

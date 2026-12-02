@@ -72,7 +72,11 @@ export async function resolvePlayableUri(
 
   if (
     provider &&
-    (track.sourceId === 'custom' || track.sourceId === 'jamendo' || track.sourceId === 'audius')
+    (track.sourceId === 'custom' ||
+      track.sourceId === 'jamendo' ||
+      track.sourceId === 'audius' ||
+      track.sourceId === 'hearthis' ||
+      track.sourceId === 'archive')
   ) {
     const qualityAware = sanitizeHttpUrl(await provider.getStreamUrl(track, effectiveQuality));
     if (qualityAware) return qualityAware;

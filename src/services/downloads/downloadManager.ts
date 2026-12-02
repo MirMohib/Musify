@@ -195,7 +195,11 @@ async function resolveDownloadUrl(track: Track, settings: AppSettings): Promise<
 
   if (
     provider &&
-    (track.sourceId === 'custom' || track.sourceId === 'jamendo' || track.sourceId === 'audius')
+    (track.sourceId === 'custom' ||
+      track.sourceId === 'jamendo' ||
+      track.sourceId === 'audius' ||
+      track.sourceId === 'hearthis' ||
+      track.sourceId === 'archive')
   ) {
     const resolved = await provider.getStreamUrl(track, effectiveQuality);
     const cleanResolved = sanitizeHttpUrl(resolved);
