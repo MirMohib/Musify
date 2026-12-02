@@ -19,6 +19,7 @@ import { ProfileAvatar } from '@/components/ProfileAvatar';
 import { HomeFeedSkeleton } from '@/components/SkeletonLoader';
 import { TrackArtwork } from '@/components/TrackArtwork';
 import { FontFamily, Palette, Radii, Spacing } from '@/constants/theme';
+import { useIsDesktop } from '@/hooks/useIsDesktop';
 import {
   buildFollowedArtistsFeed,
   isMeaningfulArtistName,
@@ -65,6 +66,7 @@ export default function HomeScreen() {
   const router = useRouter();
   const insets = useSafeAreaInsets();
   const theme = useAppTheme();
+  const { isDesktop, isWideDesktop } = useIsDesktop();
   const profile = useSettingsStore((s) => s.profile);
   const offlineOnly = useSettingsStore((s) => s.settings.offlineOnly);
   const explicitContent = useSettingsStore((s) => s.settings.explicitContent);
@@ -334,7 +336,7 @@ export default function HomeScreen() {
               localArtworkUri={track.localArtworkUri}
               artworkAsset={track.artworkAsset}
               dominantColor={track.dominantColor}
-              size={150}
+              size={isDesktop ? 172 : 150}
               onPress={() => playTrack(track, tracks, contextTitle)}
             />
           ))}
@@ -372,7 +374,7 @@ export default function HomeScreen() {
               localArtworkUri={album.localArtworkUri}
               artworkAsset={album.artworkAsset}
               dominantColor={album.dominantColor}
-              size={150}
+              size={isDesktop ? 172 : 150}
               onPress={() =>
                 router.push({
                   pathname: '/album/[id]',
@@ -421,51 +423,60 @@ export default function HomeScreen() {
       <LinearGradient
         colors={[ambientTop, theme.backgroundHome]}
         locations={[0, 1]}
-        style={{ paddingTop: insets.top + 14, paddingBottom: Spacing.sm }}
+        style={{ paddingTop: isDesktop ? Spacing.lg : insets.top + 14, paddingBottom: Spacing.sm }}
       >
         {/* Top Greeting & Quick Shortcuts Bar */}
-        <View style={styles.greetingBar}>
-          <Pressable
-            onPress={openProfileDrawer}
-            style={styles.greetingLeft}
-            accessibilityLabel="Open profile menu"
-          >
-            <ProfileAvatar size={36} onPress={openProfileDrawer} />
-            <View style={{ flex: 1 }}>
-              <Text style={[styles.greetingTitle, { color: theme.text }]} numberOfLines={1}>
-                {getGreeting()}
-                {profile.isGuest ? '' : `, ${profile.name}`}
-              </Text>
-            </View>
-          </Pressable>
-
-          <View style={styles.quickActionsRow}>
-            <Pressable
-              onPress={() => router.push('/recents' as never)}
-              hitSlop={8}
-              style={[styles.quickActionBtn, { backgroundColor: theme.surfaceElevated }]}
-              accessibilityLabel="Recently played"
-            >
-              <Ionicons name="time-outline" size={19} color={theme.text} />
-            </Pressable>
-            <Pressable
-              onPress={() => router.push('/stats' as never)}
-              hitSlop={8}
-              style={[styles.quickActionBtn, { backgroundColor: theme.surfaceElevated }]}
-              accessibilityLabel="Listening recap"
-            >
-              <Ionicons name="stats-chart-outline" size={19} color={theme.text} />
-            </Pressable>
-            <Pressable
-              onPress={() => router.push('/settings')}
-              hitSlop={8}
-              style={[styles.quickActionBtn, { backgroundColor: theme.surfaceElevated }]}
-              accessibilityLabel="Open settings"
-            >
-              <Ionicons name="settings-outline" size={19} color={theme.text} />
-            </Pressable>
+        {isDesktop ? (
+          <View style={styles.desktopGreetingRow}>
+            <Text style={[styles.desktopGreetingTitle, { color: theme.text }]} numberOfLines={1}>
+              {getGreeting()}
+              {profile.isGuest ? '' : `, ${profile.name}`}
+            </Text>
           </View>
-        </View>
+        ) : (
+          <View style={styles.greetingBar}>
+            <Pressable
+              onPress={openProfileDrawer}
+              style={styles.greetingLeft}
+              accessibilityLabel="Open profile menu"
+            >
+              <ProfileAvatar size={36} onPress={openProfileDrawer} />
+              <View style={{ flex: 1 }}>
+                <Text style={[styles.greetingTitle, { color: theme.text }]} numberOfLines={1}>
+                  {getGreeting()}
+                  {profile.isGuest ? '' : `, ${profile.name}`}
+                </Text>
+              </View>
+            </Pressable>
+
+            <View style={styles.quickActionsRow}>
+              <Pressable
+                onPress={() => router.push('/recents' as never)}
+                hitSlop={8}
+                style={[styles.quickActionBtn, { backgroundColor: theme.surfaceElevated }]}
+                accessibilityLabel="Recently played"
+              >
+                <Ionicons name="time-outline" size={19} color={theme.text} />
+              </Pressable>
+              <Pressable
+                onPress={() => router.push('/stats' as never)}
+                hitSlop={8}
+                style={[styles.quickActionBtn, { backgroundColor: theme.surfaceElevated }]}
+                accessibilityLabel="Listening recap"
+              >
+                <Ionicons name="stats-chart-outline" size={19} color={theme.text} />
+              </Pressable>
+              <Pressable
+                onPress={() => router.push('/settings')}
+                hitSlop={8}
+                style={[styles.quickActionBtn, { backgroundColor: theme.surfaceElevated }]}
+                accessibilityLabel="Open settings"
+              >
+                <Ionicons name="settings-outline" size={19} color={theme.text} />
+              </Pressable>
+            </View>
+          </View>
+        )}
 
         {/* Filter Pills */}
         <View style={styles.topBar}>
@@ -501,58 +512,71 @@ export default function HomeScreen() {
           </ScrollView>
         </View>
 
-        {/* 2x4 Compact Quick Access Grid */}
-        <View style={styles.quickGrid}>
-          {quickTiles.map((tile) => (
-            <Pressable
-              key={tile.key}
-              onPress={tile.onPress}
-              style={({ pressed }) => [
-                styles.quickTile,
-                { backgroundColor: theme.surfaceElevated },
-                pressed && { opacity: 0.78 },
-              ]}
-            >
-              {tile.isLiked ? (
-                <LinearGradient
-                  colors={[Palette.likedGradientStart, Palette.likedGradientEnd]}
-                  start={{ x: 0, y: 0 }}
-                  end={{ x: 1, y: 1 }}
-                  style={styles.quickThumb}
-                >
-                  <Ionicons name="heart" size={20} color="#FFFFFF" />
-                </LinearGradient>
-              ) : tile.artworkUrl || tile.localArtworkUri || tile.artworkAsset ? (
-                <TrackArtwork
-                  artworkUrl={tile.artworkUrl}
-                  localArtworkUri={tile.localArtworkUri}
-                  artworkAsset={tile.artworkAsset}
-                  dominantColor={tile.dominantColor}
-                  size={54}
-                  borderRadius={0}
-                />
-              ) : (
-                <View style={[styles.quickThumb, { backgroundColor: tile.iconBg ?? theme.surface }]}>
-                  <Ionicons name={tile.iconName ?? 'musical-notes'} size={20} color="#FFFFFF" />
-                </View>
-              )}
-
-              <View style={styles.quickTitleWrap}>
-                <View style={styles.quickTitleRow}>
-                  {tile.isActive && <PlayingEqualizer active isPlaying={isPlaying} />}
-                  <Text
-                    style={[
-                      styles.quickTitle,
-                      { color: tile.isActive ? Palette.brandGreen : theme.text, flexShrink: 1 },
-                    ]}
-                    numberOfLines={2}
+        {/* Compact Quick Access Grid */}
+        <View style={[styles.quickGrid, isDesktop && { justifyContent: 'flex-start', gap: 12 }]}>
+          {quickTiles.slice(0, isDesktop ? 6 : 8).map((tile) => {
+            const thumbSize = isDesktop ? 68 : 54;
+            return (
+              <Pressable
+                key={tile.key}
+                onPress={tile.onPress}
+                style={({ pressed }) => [
+                  styles.quickTile,
+                  { backgroundColor: theme.surfaceElevated },
+                  isDesktop && {
+                    height: 68,
+                    width: isWideDesktop ? '32.2%' : '48.8%',
+                  },
+                  pressed && { opacity: 0.78 },
+                ]}
+              >
+                {tile.isLiked ? (
+                  <LinearGradient
+                    colors={[Palette.likedGradientStart, Palette.likedGradientEnd]}
+                    start={{ x: 0, y: 0 }}
+                    end={{ x: 1, y: 1 }}
+                    style={[styles.quickThumb, { width: thumbSize, height: thumbSize }]}
                   >
-                    {tile.title}
-                  </Text>
+                    <Ionicons name="heart" size={20} color="#FFFFFF" />
+                  </LinearGradient>
+                ) : tile.artworkUrl || tile.localArtworkUri || tile.artworkAsset ? (
+                  <TrackArtwork
+                    artworkUrl={tile.artworkUrl}
+                    localArtworkUri={tile.localArtworkUri}
+                    artworkAsset={tile.artworkAsset}
+                    dominantColor={tile.dominantColor}
+                    size={thumbSize}
+                    borderRadius={0}
+                  />
+                ) : (
+                  <View
+                    style={[
+                      styles.quickThumb,
+                      { backgroundColor: tile.iconBg ?? theme.surface, width: thumbSize, height: thumbSize },
+                    ]}
+                  >
+                    <Ionicons name={tile.iconName ?? 'musical-notes'} size={20} color="#FFFFFF" />
+                  </View>
+                )}
+
+                <View style={styles.quickTitleWrap}>
+                  <View style={styles.quickTitleRow}>
+                    {tile.isActive && <PlayingEqualizer active isPlaying={isPlaying} />}
+                    <Text
+                      style={[
+                        styles.quickTitle,
+                        isDesktop && { fontSize: 14 },
+                        { color: tile.isActive ? Palette.brandGreen : theme.text, flexShrink: 1 },
+                      ]}
+                      numberOfLines={2}
+                    >
+                      {tile.title}
+                    </Text>
+                  </View>
                 </View>
-              </View>
-            </Pressable>
-          ))}
+              </Pressable>
+            );
+          })}
         </View>
       </LinearGradient>
 
@@ -612,7 +636,7 @@ export default function HomeScreen() {
                 artworkUrl={artist.artworkUrl}
                 localArtworkUri={artist.localArtworkUri}
                 dominantColor={artist.color}
-                size={118}
+                size={isDesktop ? 138 : 118}
                 circular
                 onPress={() =>
                   router.push({
@@ -651,6 +675,15 @@ const styles = StyleSheet.create({
     fontFamily: FontFamily.bold,
     fontSize: 20,
     letterSpacing: -0.4,
+  },
+  desktopGreetingRow: {
+    paddingHorizontal: Spacing.lg,
+    marginBottom: Spacing.md,
+  },
+  desktopGreetingTitle: {
+    fontFamily: FontFamily.bold,
+    fontSize: 30,
+    letterSpacing: -0.7,
   },
   quickActionsRow: {
     flexDirection: 'row',

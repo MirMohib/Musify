@@ -1,13 +1,11 @@
 import * as DocumentPicker from 'expo-document-picker';
-import { Directory, File, Paths } from 'expo-file-system';
 import { Image } from 'expo-image';
 import React from 'react';
-import { Pressable, StyleSheet, Text, View } from 'react-native';
+import { Platform, Pressable, StyleSheet, Text, View } from 'react-native';
 
 import { FontFamily, Palette } from '@/constants/theme';
+import { persistPickedAvatarFile } from '@/services/storage/localFileUtils';
 import { useAppTheme, useSettingsStore } from '@/store/useSettingsStore';
-
-const AVATAR_DIR_NAME = 'profile_avatar';
 
 function getInitials(name?: string): string {
   const clean = (name ?? '').trim();
@@ -20,10 +18,19 @@ function getInitials(name?: string): string {
 }
 
 /**
- * Lets the user pick a custom profile image from Files/Photos without extra native modules
+ * Lets the user pick a custom profile image from Files/Photos or Electron dialog
  * and copies it into persistent app documents storage.
  */
 export async function pickProfileAvatarUri(): Promise<string | null> {
+  if (
+    Platform.OS === 'web' &&
+    typeof window !== 'undefined' &&
+    window.electronAPI?.files?.pickAvatarImage
+  ) {
+    const picked = await window.electronAPI.files.pickAvatarImage();
+    return picked.canceled ? null : picked.dataUrl ?? null;
+  }
+
   const res = await DocumentPicker.getDocumentAsync({
     type: ['image/*'],
     multiple: false,
@@ -37,19 +44,7 @@ export async function pickProfileAvatarUri(): Promise<string | null> {
   const asset = res.assets[0];
   const extMatch = (asset.name || '').match(/\.(png|jpg|jpeg|webp|heic)$/i);
   const ext = extMatch ? extMatch[0].toLowerCase() : '.jpg';
-
-  try {
-    const dir = new Directory(Paths.document, AVATAR_DIR_NAME);
-    if (!dir.exists) {
-      dir.create({ intermediates: true, idempotent: true });
-    }
-    const dest = new File(dir, `avatar_${Date.now()}${ext}`);
-    const src = new File(asset.uri);
-    src.copy(dest);
-    return dest.exists ? dest.uri : asset.uri;
-  } catch {
-    return asset.uri;
-  }
+  return persistPickedAvatarFile(asset.uri, ext);
 }
 
 interface ProfileAvatarProps {

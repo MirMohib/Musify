@@ -21,6 +21,7 @@ import { ProfileAvatar } from '@/components/ProfileAvatar';
 import { SongTile } from '@/components/SongTile';
 import { TrackArtwork } from '@/components/TrackArtwork';
 import { FontFamily, Palette, Radii, Spacing } from '@/constants/theme';
+import { useIsDesktop } from '@/hooks/useIsDesktop';
 import { isMeaningfulArtistName } from '@/services/recommendations/listeningRecommendations';
 import { useDownloadStore } from '@/store/useDownloadStore';
 import { useLibraryStore } from '@/store/useLibraryStore';
@@ -36,6 +37,7 @@ export default function LibraryScreen() {
   const router = useRouter();
   const insets = useSafeAreaInsets();
   const theme = useAppTheme();
+  const { isDesktop } = useIsDesktop();
   const profile = useSettingsStore((s) => s.profile);
   const openProfileDrawer = useSettingsStore((s) => s.openProfileDrawer);
 
@@ -262,11 +264,16 @@ export default function LibraryScreen() {
   };
 
   return (
-    <View style={[styles.root, { backgroundColor: theme.background, paddingTop: insets.top + 8 }]}>
+    <View
+      style={[
+        styles.root,
+        { backgroundColor: theme.background, paddingTop: isDesktop ? Spacing.md : insets.top + 8 },
+      ]}
+    >
       {/* Header matching Spotify Your Library */}
       <View style={styles.header}>
         <View style={styles.headerLeft}>
-          <ProfileAvatar size={34} onPress={openProfileDrawer} />
+          {!isDesktop && <ProfileAvatar size={34} onPress={openProfileDrawer} />}
           <Text style={[styles.headerTitle, { color: theme.text }]}>Your Library</Text>
         </View>
 

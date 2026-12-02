@@ -1,0 +1,55 @@
+name: Build Desktop Apps (Windows & Mac)
+
+on:
+  workflow_dispatch:
+  push:
+    tags:
+      - 'desktop-v*'
+
+jobs:
+  build:
+    name: Build ${{ matrix.os_label }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: windows-latest
+            os_label: Windows (.exe)
+            dist_cmd: npm --prefix electron run dist:win
+            artifact_path: electron/release/*.exe
+          - os: macos-latest
+            os_label: macOS (.dmg)
+            dist_cmd: npm --prefix electron run dist:mac
+            artifact_path: electron/release/*.dmg
+
+    runs-on: ${{ matrix.os }}
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+
+      - name: Install mobile/web dependencies
+        run: npm ci
+
+      - name: Export Expo Web SPA bundle
+        run: npm run desktop:build:web
+
+      - name: Install Electron desktop dependencies
+        run: npm --prefix electron install
+
+      - name: Build Desktop Installer
+        run: ${{ matrix.dist_cmd }}
+        env:
+          CSC_IDENTITY_AUTO_DISCOVERY: false
+
+      - name: Upload Desktop Installer Artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: musify-${{ matrix.os }}
+          path: ${{ matrix.artifact_path }}

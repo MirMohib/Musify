@@ -22,6 +22,7 @@ import { SongTile } from '@/components/SongTile';
 import { TrackArtwork } from '@/components/TrackArtwork';
 import { BROWSE_GENRES, type BrowseGenre } from '@/data/seedCatalog';
 import { FontFamily, Palette, Radii, Spacing } from '@/constants/theme';
+import { useIsDesktop } from '@/hooks/useIsDesktop';
 import { findArtistSearchMatches } from '@/services/recommendations/listeningRecommendations';
 import { customApiSourceProvider } from '@/services/sources/customApiSource';
 import { isTrackDownloadable, searchAllSources } from '@/services/sources/sourceRegistry';
@@ -52,10 +53,12 @@ const DISCOVER_TAGS = [
 function GenreCard({
   genre,
   artworkUrl,
+  isDesktop = false,
   onPress,
 }: {
   genre: BrowseGenre;
   artworkUrl?: string;
+  isDesktop?: boolean;
   onPress: () => void;
 }) {
   return (
@@ -64,6 +67,7 @@ function GenreCard({
       style={({ pressed }) => [
         styles.genreCard,
         { backgroundColor: genre.color },
+        isDesktop && styles.genreCardDesktop,
         pressed && { opacity: 0.82 },
       ]}
     >
@@ -98,6 +102,7 @@ export default function SearchScreen() {
   const router = useRouter();
   const insets = useSafeAreaInsets();
   const theme = useAppTheme();
+  const { isDesktop } = useIsDesktop();
   const offlineOnly = useSettingsStore((s) => s.settings.offlineOnly);
   const explicitContent = useSettingsStore((s) => s.settings.explicitContent);
   const openProfileDrawer = useSettingsStore((s) => s.openProfileDrawer);
@@ -239,7 +244,12 @@ export default function SearchScreen() {
 
   if (isSearching) {
     return (
-      <View style={[styles.root, { backgroundColor: theme.background, paddingTop: insets.top }]}>
+      <View
+        style={[
+          styles.root,
+          { backgroundColor: theme.background, paddingTop: isDesktop ? Spacing.md : insets.top },
+        ]}
+      >
         <View style={styles.activeHeader}>
           <View style={[styles.activeInputWrap, { backgroundColor: theme.surfaceElevated }]}>
             <Ionicons name="search" size={16} color={theme.textSecondary} />
@@ -606,7 +616,7 @@ export default function SearchScreen() {
     <ScrollView
       style={[styles.root, { backgroundColor: theme.background }]}
       contentContainerStyle={{
-        paddingTop: insets.top + 10,
+        paddingTop: isDesktop ? Spacing.lg : insets.top + 10,
         paddingBottom: 28,
         paddingHorizontal: Spacing.lg,
       }}
@@ -615,30 +625,32 @@ export default function SearchScreen() {
       {/* Header: Profile Avatar + Search + Camera */}
       <View style={styles.browseHeader}>
         <View style={styles.browseTitleGroup}>
-          <ProfileAvatar size={34} onPress={openProfileDrawer} />
+          {!isDesktop && <ProfileAvatar size={34} onPress={openProfileDrawer} />}
           <Text style={[styles.screenTitle, { color: theme.text }]}>Search</Text>
         </View>
-        <Pressable
-          onPress={() => router.push('/scanner')}
-          hitSlop={10}
-          accessibilityLabel="Open scanner"
-        >
-          <Ionicons name="camera-outline" size={25} color={theme.text} />
-        </Pressable>
+        {!isDesktop && (
+          <Pressable
+            onPress={() => router.push('/scanner')}
+            hitSlop={10}
+            accessibilityLabel="Open scanner"
+          >
+            <Ionicons name="camera-outline" size={25} color={theme.text} />
+          </Pressable>
+        )}
       </View>
 
       {/* White Search Bar */}
       <Pressable
         onPress={() => setIsSearching(true)}
-        style={styles.whiteSearchBar}
+        style={[styles.whiteSearchBar, isDesktop && { maxWidth: 460 }]}
         accessibilityRole="search"
       >
         <Ionicons name="search" size={20} color="#131313" />
         <Text style={styles.whiteSearchPlaceholder}>What do you want to listen to?</Text>
       </Pressable>
 
-      {/* Top 2x2 Category Cards */}
-      <View style={styles.gridWrap}>
+      {/* Top Category Cards */}
+      <View style={[styles.gridWrap, isDesktop && { justifyContent: 'flex-start' }]}>
         {topFour.map((g, idx) => {
           const sample = artworkPool[idx];
           return (
@@ -646,6 +658,7 @@ export default function SearchScreen() {
               key={g.id}
               genre={g}
               artworkUrl={sample?.localArtworkUri || sample?.artworkUrl}
+              isDesktop={isDesktop}
               onPress={() => handleOpenQuery(g.query)}
             />
           );
@@ -699,7 +712,7 @@ export default function SearchScreen() {
       <Text style={[styles.sectionHeading, { color: theme.text, marginTop: Spacing.lg }]}>
         Browse all
       </Text>
-      <View style={styles.gridWrap}>
+      <View style={[styles.gridWrap, isDesktop && { justifyContent: 'flex-start' }]}>
         {restGenres.map((g, idx) => {
           const sample = artworkPool[idx + 2];
           return (
@@ -707,6 +720,7 @@ export default function SearchScreen() {
               key={g.id}
               genre={g}
               artworkUrl={sample?.localArtworkUri || sample?.artworkUrl}
+              isDesktop={isDesktop}
               onPress={() => handleOpenQuery(g.query)}
             />
           );
@@ -768,6 +782,11 @@ const styles = StyleSheet.create({
     padding: Spacing.md,
     overflow: 'hidden',
     position: 'relative',
+  },
+  genreCardDesktop: {
+    width: '23.6%',
+    minWidth: 170,
+    height: 132,
   },
   genreTitle: {
     fontFamily: FontFamily.bold,

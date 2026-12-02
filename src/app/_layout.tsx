@@ -14,6 +14,8 @@ import { SafeAreaProvider } from 'react-native-safe-area-context';
 
 import { AppEntranceLoader } from '@/components/AppEntranceLoader';
 import { AppUpdateBanner } from '@/components/AppUpdateBanner';
+import { DesktopShell } from '@/components/desktop/DesktopShell';
+import { useIsDesktop } from '@/hooks/useIsDesktop';
 import { useAppUpdateStore } from '@/store/useAppUpdateStore';
 import { useDownloadStore } from '@/store/useDownloadStore';
 import { useLibraryStore } from '@/store/useLibraryStore';
@@ -53,6 +55,7 @@ export default function RootLayout() {
   const offlineOnly = useSettingsStore((s) => s.settings.offlineOnly);
   const checkUpdatesInBackground = useAppUpdateStore((s) => s.checkInBackground);
   const theme = useAppTheme();
+  const { isDesktop } = useIsDesktop();
 
   useEffect(() => {
     const minTimer = setTimeout(() => setMinEntranceDone(true), MIN_ENTRANCE_MS);
@@ -133,82 +136,88 @@ export default function RootLayout() {
     statusText = 'Preparing interface...';
   }
 
+  const useDesktopChrome =
+    isDesktop && segments[0] !== 'onboarding' && segments[0] !== 'player';
+
+  const stackContent = (
+    <Stack
+      screenOptions={{
+        headerShown: false,
+        contentStyle: { backgroundColor: theme.background },
+      }}
+    >
+      <Stack.Screen name="(tabs)" />
+      <Stack.Screen name="album/[id]" />
+      <Stack.Screen name="artist/[id]" />
+      <Stack.Screen name="playlist/[id]" />
+      <Stack.Screen name="downloads" />
+      <Stack.Screen name="stats" />
+      <Stack.Screen name="recents" />
+      <Stack.Screen name="profile" />
+      <Stack.Screen name="settings" />
+      <Stack.Screen name="onboarding/start" options={{ animation: 'fade' }} />
+      <Stack.Screen name="onboarding/signup" />
+      <Stack.Screen name="onboarding/choose-artists" />
+      <Stack.Screen name="onboarding/choose-podcasts" />
+      <Stack.Screen
+        name="player"
+        options={{
+          presentation: 'fullScreenModal',
+          animation: 'slide_from_bottom',
+        }}
+      />
+      <Stack.Screen
+        name="queue"
+        options={{
+          presentation: 'transparentModal',
+          animation: 'fade',
+          contentStyle: { backgroundColor: 'transparent' },
+        }}
+      />
+      <Stack.Screen
+        name="track-options"
+        options={{
+          presentation: 'modal',
+          animation: 'slide_from_bottom',
+        }}
+      />
+      <Stack.Screen
+        name="album-options"
+        options={{
+          presentation: 'modal',
+          animation: 'slide_from_bottom',
+        }}
+      />
+      <Stack.Screen
+        name="share"
+        options={{
+          presentation: 'modal',
+          animation: 'slide_from_bottom',
+        }}
+      />
+      <Stack.Screen
+        name="devices"
+        options={{
+          presentation: 'transparentModal',
+          animation: 'fade',
+          contentStyle: { backgroundColor: 'transparent' },
+        }}
+      />
+      <Stack.Screen
+        name="scanner"
+        options={{
+          presentation: 'modal',
+          animation: 'slide_from_bottom',
+        }}
+      />
+    </Stack>
+  );
+
   return (
     <SafeAreaProvider>
       <StatusBar style={theme.isDark ? 'light' : 'dark'} />
-      {coreReady && (
-        <Stack
-          screenOptions={{
-            headerShown: false,
-            contentStyle: { backgroundColor: theme.background },
-          }}
-        >
-        <Stack.Screen name="(tabs)" />
-        <Stack.Screen name="album/[id]" />
-        <Stack.Screen name="artist/[id]" />
-        <Stack.Screen name="playlist/[id]" />
-        <Stack.Screen name="downloads" />
-        <Stack.Screen name="stats" />
-        <Stack.Screen name="recents" />
-        <Stack.Screen name="profile" />
-        <Stack.Screen name="settings" />
-        <Stack.Screen name="onboarding/start" options={{ animation: 'fade' }} />
-        <Stack.Screen name="onboarding/signup" />
-        <Stack.Screen name="onboarding/choose-artists" />
-        <Stack.Screen name="onboarding/choose-podcasts" />
-        <Stack.Screen
-          name="player"
-          options={{
-            presentation: 'fullScreenModal',
-            animation: 'slide_from_bottom',
-          }}
-        />
-        <Stack.Screen
-          name="queue"
-          options={{
-            presentation: 'transparentModal',
-            animation: 'fade',
-            contentStyle: { backgroundColor: 'transparent' },
-          }}
-        />
-        <Stack.Screen
-          name="track-options"
-          options={{
-            presentation: 'modal',
-            animation: 'slide_from_bottom',
-          }}
-        />
-        <Stack.Screen
-          name="album-options"
-          options={{
-            presentation: 'modal',
-            animation: 'slide_from_bottom',
-          }}
-        />
-        <Stack.Screen
-          name="share"
-          options={{
-            presentation: 'modal',
-            animation: 'slide_from_bottom',
-          }}
-        />
-        <Stack.Screen
-          name="devices"
-          options={{
-            presentation: 'transparentModal',
-            animation: 'fade',
-            contentStyle: { backgroundColor: 'transparent' },
-          }}
-        />
-        <Stack.Screen
-          name="scanner"
-          options={{
-            presentation: 'modal',
-            animation: 'slide_from_bottom',
-          }}
-        />
-        </Stack>
-      )}
+      {coreReady &&
+        (useDesktopChrome ? <DesktopShell>{stackContent}</DesktopShell> : stackContent)}
 
       {coreReady && entranceFinished && <AppUpdateBanner />}
 

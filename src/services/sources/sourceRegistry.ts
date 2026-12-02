@@ -4,8 +4,6 @@
  * Resolves playable URIs with offline-first priority (downloaded file -> local URI -> stream URL).
  */
 
-import { File } from 'expo-file-system';
-
 import { archiveSourceProvider } from '@/services/sources/archiveSource';
 import { audiusSourceProvider } from '@/services/sources/audiusSource';
 import { customApiSourceProvider } from '@/services/sources/customApiSource';
@@ -14,6 +12,7 @@ import { jamendoSourceProvider } from '@/services/sources/jamendoSource';
 import { localSourceProvider } from '@/services/sources/localSource';
 import type { MusicSourceProvider } from '@/services/sources/types';
 import { upsertTracks } from '@/services/storage/database';
+import { checkLocalFileExists } from '@/services/storage/localFileUtils';
 import type { AppSettings, DownloadRecord, MusicSourceId, Track } from '@/types/music';
 
 const PROVIDERS: Record<Exclude<MusicSourceId, 'seeded' | 'radio'>, MusicSourceProvider> = {
@@ -50,12 +49,7 @@ export async function resolvePlayableUri(
   downloadRecord?: DownloadRecord
 ): Promise<string> {
   if (downloadRecord?.status === 'completed' && downloadRecord.localUri) {
-    try {
-      const f = new File(downloadRecord.localUri);
-      if (f.exists) {
-        return downloadRecord.localUri;
-      }
-    } catch {
+    if (checkLocalFileExists(downloadRecord.localUri)) {
       return downloadRecord.localUri;
     }
   }
