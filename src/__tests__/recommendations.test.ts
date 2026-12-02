@@ -1,8 +1,10 @@
 import {
+  buildFollowedArtistsFeed,
   buildListeningSeeds,
   buildRelatedAlbums,
   cleanSearchPhrase,
   fetchRelatedListeningFeed,
+  findArtistSearchMatches,
   rankRelatedTracks,
   scoreTrackSimilarity,
 } from '@/services/recommendations/listeningRecommendations';
@@ -198,5 +200,101 @@ describe('listeningRecommendations', () => {
       artist: 'Mir Hasan Mir',
       trackCount: 2,
     });
+  });
+
+  it('builds a ranked feed from followed artists prioritizing custom sources', () => {
+    const catalog: Track[] = [
+      makeTrack({
+        id: 'audius:1',
+        sourceId: 'audius',
+        title: 'Fatima Kon Hai',
+        artist: 'Mir Hasan Mir',
+        artworkUrl: 'https://example.com/a.jpg',
+      }),
+      makeTrack({
+        id: 'custom:1',
+        sourceId: 'custom',
+        title: 'Ya Hussain',
+        artist: 'Mir Hasan Mir',
+        artworkUrl: 'https://example.com/b.jpg',
+      }),
+      makeTrack({
+        id: 'custom:dup',
+        sourceId: 'custom',
+        title: 'Ya Hussain',
+        artist: 'Mir Hasan Mir',
+      }),
+      makeTrack({
+        id: 'custom:other',
+        sourceId: 'custom',
+        title: 'Unrelated Song',
+        artist: 'Another Singer',
+      }),
+      makeTrack({
+        id: 'custom:collab',
+        sourceId: 'custom',
+        title: 'Khasara',
+        artist: 'Abdul Hannan & Samar Jafri',
+      }),
+    ];
+
+    const feed = buildFollowedArtistsFeed(catalog, ['Mir Hasan Mir', 'Abdul Hannan'], 10);
+    expect(feed.map((t) => t.id)).toEqual(['custom:1', 'custom:collab', 'audius:1']);
+    expect(buildFollowedArtistsFeed(catalog, [], 10)).toEqual([]);
+  });
+
+  it('matches artist spotlights for search queries and respects follow state', () => {
+    const results: Track[] = [
+      makeTrack({
+        id: 'custom:a1',
+        title: 'Track One',
+        artist: 'Abdul Hannan',
+        artistId: 'artist-hannan',
+        artworkUrl: 'https://example.com/hannan.jpg',
+      }),
+      makeTrack({
+        id: 'custom:a2',
+        title: 'Khasara',
+        artist: 'Abdul Hannan & Samar Jafri',
+      }),
+      makeTrack({
+        id: 'audius:a3',
+        sourceId: 'audius',
+        title: 'Hannan Remix',
+        artist: 'DJ Abdul Hannan Fan',
+      }),
+      makeTrack({
+        id: 'custom:placeholder',
+        title: 'Hannan Upload',
+        artist: 'Custom Server Artist',
+      }),
+    ];
+
+    const spotlights = findArtistSearchMatches(results, 'Abdul Hannan', ['Abdul Hannan'], 3);
+    expect(spotlights[0]).toMatchObject({
+      id: 'artist-hannan',
+      name: 'Abdul Hannan',
+      trackCount: 2,
+      isFollowed: true,
+    });
+    expect(spotlights.some((s) => s.name === 'Custom Server Artist')).toBe(false);
+  });
+
+  it('boosts similarity score when track is by a followed artist', () => {
+    const seed = makeTrack({
+      id: 'custom:s',
+      title: 'Midnight Drift',
+      artist: 'Neon Echo',
+      genre: 'Synthwave',
+    });
+    const followedTrack = makeTrack({
+      id: 'custom:f',
+      title: 'Evening Walk',
+      artist: 'Mir Hasan Mir',
+    });
+
+    const baseScore = scoreTrackSimilarity(followedTrack, [seed]);
+    const boostedScore = scoreTrackSimilarity(followedTrack, [seed], ['Mir Hasan Mir']);
+    expect(boostedScore).toBeGreaterThan(baseScore);
   });
 });

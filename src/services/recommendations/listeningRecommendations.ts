@@ -169,8 +169,12 @@ export function buildListeningSeeds(historyTracks: Track[]): ListeningSeeds {
   };
 }
 
-/** Scores how closely a candidate track resembles the user's recently played tracks. */
-export function scoreTrackSimilarity(candidate: Track, seedTracks: Track[]): number {
+/** Scores how closely a candidate track resembles the user's recently played tracks and followed artists. */
+export function scoreTrackSimilarity(
+  candidate: Track,
+  seedTracks: Track[],
+  followedArtists?: string[]
+): number {
   if (candidate.sourceId === 'radio' || seedTracks.length === 0) return 0;
 
   const candArtist = normalizeText(candidate.artist);
@@ -218,6 +222,16 @@ export function scoreTrackSimilarity(candidate: Track, seedTracks: Track[]): num
     bestScore = Math.max(bestScore, Math.round(pairScore * recencyWeight));
   });
 
+  if (followedArtists?.length && isMeaningfulArtistName(candidate.artist)) {
+    const isFollowed = followedArtists.some((a) => {
+      const normA = normalizeText(a);
+      return normA.length > 0 && (candArtist === normA || candArtist.includes(normA));
+    });
+    if (isFollowed) {
+      bestScore += 5;
+    }
+  }
+
   if (bestScore > 0 && candidate.sourceId === 'custom') {
     bestScore += 1;
   }
@@ -229,7 +243,8 @@ export function scoreTrackSimilarity(candidate: Track, seedTracks: Track[]): num
 export function rankRelatedTracks(
   candidates: Track[],
   seedTracks: Track[],
-  limit = 14
+  limit = 14,
+  followedArtists?: string[]
 ): Track[] {
   if (seedTracks.length === 0) return [];
 
@@ -247,7 +262,7 @@ export function rankRelatedTracks(
     const sig = trackSignature(track);
     if (seedSigs.has(sig) || seenSigs.has(sig)) continue;
 
-    const score = scoreTrackSimilarity(track, seedTracks);
+    const score = scoreTrackSimilarity(track, seedTracks, followedArtists);
     if (score <= 0) continue;
 
     seenIds.add(track.id);
@@ -431,20 +446,32 @@ export async function fetchRelatedListeningFeed(params: {
   existingCatalog: Track[];
   offlineOnly: boolean;
   dataSaver?: boolean;
+  followedArtists?: string[];
   filterOptions?: TrackFilterOptions;
 }): Promise<FetchRelatedListeningResult> {
-  const { historyTracks, existingCatalog, offlineOnly, dataSaver, filterOptions } = params;
+  const { historyTracks, existingCatalog, offlineOnly, dataSaver, followedArtists, filterOptions } =
+    params;
   const { queries, seedLabel, seedTracks } = buildListeningSeeds(historyTracks);
 
   if (seedTracks.length === 0) {
     return { seedLabel: null, tracks: [], albums: [], fetchedTracks: [] };
   }
 
+  const extraFollowedQuery =
+    followedArtists?.find(
+      (a) =>
+        isMeaningfulArtistName(a) &&
+        !queries.some((q) => normalizeText(q) === normalizeText(a))
+    ) ?? null;
+  const effectiveQueries = extraFollowedQuery
+    ? [...queries.slice(0, dataSaver ? 1 : 2), extraFollowedQuery]
+    : queries;
+
   const queryBudget = dataSaver ? 2 : 3;
   const searchOutputs =
-    !offlineOnly && queries.length > 0
+    !offlineOnly && effectiveQueries.length > 0
       ? await Promise.all(
-          queries.slice(0, queryBudget).map((q) =>
+          effectiveQueries.slice(0, queryBudget).map((q) =>
             searchAllSources(q, false, 'all', {
               ...filterOptions,
               excludeSourceIds: ['radio'],
@@ -459,7 +486,7 @@ export async function fetchRelatedListeningFeed(params: {
     filterOptions
   );
 
-  const relatedTracks = rankRelatedTracks(combinedCandidates, seedTracks, 14);
+  const relatedTracks = rankRelatedTracks(combinedCandidates, seedTracks, 14, followedArtists);
   const albums = buildRelatedAlbums(relatedTracks, seedTracks, 10);
 
   return {
@@ -535,3 +562,175 @@ export async function pickAutoplayNextTrack(params: {
   // Fallback to any eligible unseen track in the local/cached catalog
   return visibleCatalog[0] ?? null;
 }
+
+export interface ArtistSearchSpotlight {
+  id: string;
+  name: string;
+  artworkUrl?: string;
+  localArtworkUri?: string;
+  artworkAsset?: number;
+  dominantColor?: string;
+  trackCount: number;
+  isFollowed: boolean;
+}
+
+function splitArtistCredits(artistValue?: string): string[] {
+  if (!artistValue) return [];
+  return artistValue
+    .split(/\s*(?:,|&|feat\.?|ft\.?|x|×)\s*/i)
+    .map((part) => part.trim())
+    .filter((part) => isMeaningfulArtistName(part));
+}
+
+function isTrackByFollowedArtist(track: Track, followedSet: Set<string>, followedList: string[]): boolean {
+  if (followedSet.size === 0) return false;
+  const fullNormalized = normalizeText(track.artist);
+  if (followedSet.has(fullNormalized)) return true;
+  const credits = splitArtistCredits(track.artist);
+  for (const credit of credits) {
+    if (followedSet.has(normalizeText(credit))) return true;
+  }
+  return followedList.some((f) => f.length >= 3 && fullNormalized.includes(f));
+}
+
+/**
+ * Builds a ranked feed of tracks from artists the user follows.
+ */
+export function buildFollowedArtistsFeed(
+  catalog: Track[],
+  followedArtists: string[],
+  limit = 14
+): Track[] {
+  if (followedArtists.length === 0 || catalog.length === 0) return [];
+  const normalizedFollowed = followedArtists
+    .map((name) => normalizeText(name))
+    .filter((name) => name.length > 0);
+  if (normalizedFollowed.length === 0) return [];
+  const followedSet = new Set(normalizedFollowed);
+
+  const seen = new Set<string>();
+  const matched: Track[] = [];
+  for (const track of catalog) {
+    if (!isTrackByFollowedArtist(track, followedSet, normalizedFollowed)) continue;
+    const sig = trackSignature(track);
+    if (seen.has(sig)) continue;
+    seen.add(sig);
+    matched.push(track);
+  }
+
+  // Prioritize custom/local sources and tracks with artwork, then keep deterministic order
+  matched.sort((a, b) => {
+    const aPriority = a.sourceId === 'custom' ? 2 : a.sourceId === 'local' ? 1 : 0;
+    const bPriority = b.sourceId === 'custom' ? 2 : b.sourceId === 'local' ? 1 : 0;
+    if (aPriority !== bPriority) return bPriority - aPriority;
+    const aArt = a.localArtworkUri || a.artworkUrl ? 1 : 0;
+    const bArt = b.localArtworkUri || b.artworkUrl ? 1 : 0;
+    return bArt - aArt;
+  });
+
+  return matched.slice(0, limit);
+}
+
+/**
+ * Aggregates and ranks matching artist spotlights for a search query.
+ */
+export function findArtistSearchMatches(
+  tracks: Track[],
+  query: string,
+  followedArtists: string[],
+  limit = 3
+): ArtistSearchSpotlight[] {
+  const normQuery = normalizeText(query);
+  if (normQuery.length < 2 || tracks.length === 0) return [];
+
+  const queryTokens = extractTokens(query);
+  const followedSet = new Set(followedArtists.map((a) => normalizeText(a)));
+
+  interface ArtistAccumulator {
+    id: string;
+    name: string;
+    artworkUrl?: string;
+    localArtworkUri?: string;
+    artworkAsset?: number;
+    dominantColor?: string;
+    trackCount: number;
+    customCount: number;
+    matchScore: number;
+    isFollowed: boolean;
+  }
+
+  const byKey = new Map<string, ArtistAccumulator>();
+
+  for (const track of tracks) {
+    if (!isMeaningfulArtistName(track.artist)) continue;
+    const primaryNames = splitArtistCredits(track.artist);
+    const candidates = primaryNames.length > 0 ? primaryNames : [track.artist.trim()];
+
+    for (const candidate of candidates) {
+      const key = normalizeText(candidate);
+      if (!key || !isMeaningfulArtistName(candidate)) continue;
+
+      let matchScore = 0;
+      if (key === normQuery) matchScore = 100;
+      else if (key.startsWith(normQuery)) matchScore = 75;
+      else if (key.includes(normQuery)) matchScore = 55;
+      else if (queryTokens.length > 0) {
+        const artistTokens = new Set(extractTokens(candidate));
+        const hits = queryTokens.filter((t) => artistTokens.has(t)).length;
+        if (hits === queryTokens.length) matchScore = 65;
+        else if (hits > 0 && hits / queryTokens.length >= 0.5) matchScore = 35;
+      }
+
+      if (matchScore === 0) continue;
+
+      const existing = byKey.get(key);
+      if (existing) {
+        existing.trackCount += 1;
+        if (track.sourceId === 'custom' || track.sourceId === 'local') {
+          existing.customCount += 1;
+        }
+        if (!existing.artworkUrl && track.artworkUrl) existing.artworkUrl = track.artworkUrl;
+        if (!existing.localArtworkUri && track.localArtworkUri) {
+          existing.localArtworkUri = track.localArtworkUri;
+        }
+        if (!existing.dominantColor && track.dominantColor) {
+          existing.dominantColor = track.dominantColor;
+        }
+        if (matchScore > existing.matchScore) existing.matchScore = matchScore;
+      } else {
+        const isExactSingleArtist = normalizeText(track.artist) === key;
+        byKey.set(key, {
+          id: isExactSingleArtist && track.artistId ? track.artistId : candidate,
+          name: candidate,
+          artworkUrl: track.artworkUrl,
+          localArtworkUri: track.localArtworkUri,
+          artworkAsset: track.artworkAsset,
+          dominantColor: track.dominantColor,
+          trackCount: 1,
+          customCount: track.sourceId === 'custom' || track.sourceId === 'local' ? 1 : 0,
+          matchScore,
+          isFollowed: followedSet.has(key),
+        });
+      }
+    }
+  }
+
+  return Array.from(byKey.values())
+    .sort((a, b) => {
+      const aScore =
+        a.matchScore +
+        (a.isFollowed ? 12 : 0) +
+        (a.customCount > 0 ? 10 : 0) +
+        Math.min(10, a.trackCount);
+      const bScore =
+        b.matchScore +
+        (b.isFollowed ? 12 : 0) +
+        (b.customCount > 0 ? 10 : 0) +
+        Math.min(10, b.trackCount);
+      if (aScore !== bScore) return bScore - aScore;
+      return b.trackCount - a.trackCount;
+    })
+    .slice(0, limit)
+    .map(({ customCount: _c, matchScore: _m, ...spotlight }) => spotlight);
+}
+

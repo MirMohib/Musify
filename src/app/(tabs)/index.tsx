@@ -19,6 +19,10 @@ import { ProfileAvatar } from '@/components/ProfileAvatar';
 import { HomeFeedSkeleton } from '@/components/SkeletonLoader';
 import { TrackArtwork } from '@/components/TrackArtwork';
 import { FontFamily, Palette, Radii, Spacing } from '@/constants/theme';
+import {
+  buildFollowedArtistsFeed,
+  isMeaningfulArtistName,
+} from '@/services/recommendations/listeningRecommendations';
 import { filterVisibleTracks } from '@/services/sources/sourceRegistry';
 import { useDownloadStore } from '@/store/useDownloadStore';
 import { useLibraryStore } from '@/store/useLibraryStore';
@@ -69,6 +73,7 @@ export default function HomeScreen() {
   const tracksById = useLibraryStore((s) => s.tracksById);
   const playlists = useLibraryStore((s) => s.playlists);
   const recentlyPlayedIds = useLibraryStore((s) => s.recentlyPlayedIds);
+  const followedArtists = useLibraryStore((s) => s.followedArtists);
   const hiddenTrackIds = useLibraryStore((s) => s.hiddenTrackIds);
   const discoveryFeed = useLibraryStore((s) => s.discoveryFeed);
   const relatedFeed = useLibraryStore((s) => s.relatedFeed);
@@ -224,22 +229,74 @@ export default function HomeScreen() {
     return items.slice(0, 8);
   }, [playlists, tracksById, recentTracks, theme.surfaceElevated, router, playTrack, currentTrack?.id]);
 
-  // Unique featured artists from live & local catalog
+  const followedArtistsFeed = useMemo(() => {
+    if (followedArtists.length === 0) return [];
+    const visiblePool = filterVisibleTracks(
+      [...Object.values(tracksById), ...discoveryFeed.allTracks, ...recentTracks],
+      { explicitContent, hiddenTrackIds, excludeSourceIds: ['radio'] }
+    );
+    return buildFollowedArtistsFeed(visiblePool, followedArtists, 14);
+  }, [
+    followedArtists,
+    tracksById,
+    discoveryFeed.allTracks,
+    recentTracks,
+    explicitContent,
+    hiddenTrackIds,
+  ]);
+
+  // Unique featured artists from followed artists + live & local catalog
   const featuredArtists = useMemo(() => {
-    const map = new Map<string, { id: string; name: string; artworkUrl?: string; color?: string }>();
-    const pool = [...recentTracks, ...discoveryFeed.allTracks, ...localTracks];
+    const map = new Map<
+      string,
+      {
+        id: string;
+        name: string;
+        artworkUrl?: string;
+        localArtworkUri?: string;
+        color?: string;
+        isFollowed: boolean;
+      }
+    >();
+    const pool = [...recentTracks, ...discoveryFeed.allTracks, ...localTracks, ...Object.values(tracksById)];
+    const followedSet = new Set(followedArtists.map((a) => a.trim().toLowerCase()));
+
+    // First pin artists the user explicitly follows
+    for (const followedName of followedArtists) {
+      const key = followedName.trim().toLowerCase();
+      if (!key || map.has(key)) continue;
+      const sample =
+        pool.find((t) => t.artist?.trim().toLowerCase() === key) ??
+        pool.find((t) => t.artist?.toLowerCase().includes(key));
+      map.set(key, {
+        id: sample?.artistId || followedName,
+        name:
+          sample?.artist && sample.artist.trim().toLowerCase() === key
+            ? sample.artist
+            : followedName,
+        artworkUrl: sample?.artworkUrl,
+        localArtworkUri: sample?.localArtworkUri,
+        color: sample?.dominantColor,
+        isFollowed: true,
+      });
+    }
+
     for (const t of pool) {
-      if (!t.artist || map.has(t.artist.toLowerCase())) continue;
-      map.set(t.artist.toLowerCase(), {
+      if (!isMeaningfulArtistName(t.artist)) continue;
+      const key = t.artist.trim().toLowerCase();
+      if (map.has(key)) continue;
+      map.set(key, {
         id: t.artistId || t.artist,
         name: t.artist,
-        artworkUrl: t.localArtworkUri || t.artworkUrl,
+        artworkUrl: t.artworkUrl,
+        localArtworkUri: t.localArtworkUri,
         color: t.dominantColor,
+        isFollowed: followedSet.has(key),
       });
-      if (map.size >= 10) break;
+      if (map.size >= 12) break;
     }
-    return Array.from(map.values());
-  }, [recentTracks, discoveryFeed.allTracks, localTracks]);
+    return Array.from(map.values()).slice(0, 12);
+  }, [followedArtists, recentTracks, discoveryFeed.allTracks, localTracks, tracksById]);
 
   const handleRefresh = async () => {
     await Promise.all([
@@ -507,6 +564,14 @@ export default function HomeScreen() {
       {/* Horizontal Shelves */}
       {showMusic && renderCardShelf('Picked for you', recommendedTracks, 'Picked for you')}
 
+      {showMusic &&
+        renderCardShelf(
+          'From artists you follow',
+          followedArtistsFeed,
+          'From artists you follow',
+          true
+        )}
+
       {showMusic && renderCardShelf(relatedSongsTitle, relatedTracks, 'Related to your listening', true)}
 
       {showMusic && renderAlbumShelf('Related albums', relatedAlbums)}
@@ -543,7 +608,9 @@ export default function HomeScreen() {
               <PlaylistCard
                 key={artist.id}
                 title={artist.name}
+                subtitle={artist.isFollowed ? 'Following' : undefined}
                 artworkUrl={artist.artworkUrl}
+                localArtworkUri={artist.localArtworkUri}
                 dominantColor={artist.color}
                 size={118}
                 circular

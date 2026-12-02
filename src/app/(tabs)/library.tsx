@@ -21,6 +21,7 @@ import { ProfileAvatar } from '@/components/ProfileAvatar';
 import { SongTile } from '@/components/SongTile';
 import { TrackArtwork } from '@/components/TrackArtwork';
 import { FontFamily, Palette, Radii, Spacing } from '@/constants/theme';
+import { isMeaningfulArtistName } from '@/services/recommendations/listeningRecommendations';
 import { useDownloadStore } from '@/store/useDownloadStore';
 import { useLibraryStore } from '@/store/useLibraryStore';
 import { usePlayerStore } from '@/store/usePlayerStore';
@@ -41,6 +42,7 @@ export default function LibraryScreen() {
   const tracksById = useLibraryStore((s) => s.tracksById);
   const playlists = useLibraryStore((s) => s.playlists);
   const likedTrackIds = useLibraryStore((s) => s.likedTrackIds);
+  const followedArtists = useLibraryStore((s) => s.followedArtists);
   const isScanningDevice = useLibraryStore((s) => s.isScanningDevice);
   const deviceScanMessage = useLibraryStore((s) => s.deviceScanMessage);
   const importLocalMusic = useLibraryStore((s) => s.importLocalMusic);
@@ -107,30 +109,61 @@ export default function LibraryScreen() {
   }, [playlists, filterText, sortMode]);
 
   const libraryArtists = useMemo(() => {
-    const map = new Map<string, { id: string; name: string; artworkUrl?: string; count: number }>();
+    const map = new Map<
+      string,
+      { id: string; name: string; artworkUrl?: string; count: number; isFollowed: boolean }
+    >();
     const q = filterText.trim().toLowerCase();
+    const followedSet = new Set(followedArtists.map((a) => a.trim().toLowerCase()));
+
+    for (const name of followedArtists) {
+      const trimmed = name.trim();
+      const key = trimmed.toLowerCase();
+      if (!key) continue;
+      if (q && !key.includes(q)) continue;
+      if (!map.has(key)) {
+        map.set(key, {
+          id: trimmed,
+          name: trimmed,
+          artworkUrl: undefined,
+          count: 0,
+          isFollowed: true,
+        });
+      }
+    }
+
     for (const t of allTracks) {
-      if (!t.artist) continue;
-      if (q && !t.artist.toLowerCase().includes(q)) continue;
-      const key = t.artist.toLowerCase();
+      if (!isMeaningfulArtistName(t.artist)) continue;
+      const key = t.artist.trim().toLowerCase();
+      if (q && !key.includes(q)) continue;
       const prev = map.get(key);
       if (prev) {
         prev.count += 1;
+        if (t.artistId && prev.id === prev.name) {
+          prev.id = t.artistId;
+        }
         if (!prev.artworkUrl && (t.localArtworkUri || t.artworkUrl)) {
           prev.artworkUrl = t.localArtworkUri || t.artworkUrl;
         }
       } else {
         map.set(key, {
-          id: t.artistId || t.artist,
-          name: t.artist,
+          id: t.artistId || t.artist.trim(),
+          name: t.artist.trim(),
           artworkUrl: t.localArtworkUri || t.artworkUrl,
           count: 1,
+          isFollowed: followedSet.has(key),
         });
       }
     }
+
     const list = Array.from(map.values());
-    return sortMode === 'alpha' ? list.sort((a, b) => a.name.localeCompare(b.name)) : list;
-  }, [allTracks, filterText, sortMode]);
+    list.sort((a, b) => {
+      if (a.isFollowed !== b.isFollowed) return a.isFollowed ? -1 : 1;
+      if (sortMode === 'alpha') return a.name.localeCompare(b.name);
+      return b.count - a.count;
+    });
+    return list;
+  }, [allTracks, followedArtists, filterText, sortMode]);
 
   const libraryAlbums = useMemo(() => {
     const map = new Map<
@@ -549,7 +582,7 @@ export default function LibraryScreen() {
               {libraryArtists.map((artist) =>
                 gridView ? (
                   <Pressable
-                    key={artist.id}
+                    key={`${artist.id}-${artist.name}`}
                     onPress={() =>
                       router.push({
                         pathname: '/artist/[id]',
@@ -566,15 +599,21 @@ export default function LibraryScreen() {
                       {artist.name}
                     </Text>
                     <Text
-                      style={[styles.gridSub, { color: theme.textSecondary, textAlign: 'center' }]}
+                      style={[
+                        styles.gridSub,
+                        {
+                          color: artist.isFollowed ? Palette.brandGreen : theme.textSecondary,
+                          textAlign: 'center',
+                        },
+                      ]}
                       numberOfLines={1}
                     >
-                      Artist
+                      {artist.isFollowed ? 'Following' : 'Artist'}
                     </Text>
                   </Pressable>
                 ) : (
                   <Pressable
-                    key={artist.id}
+                    key={`${artist.id}-${artist.name}`}
                     onPress={() =>
                       router.push({
                         pathname: '/artist/[id]',
@@ -586,8 +625,16 @@ export default function LibraryScreen() {
                     <TrackArtwork artworkUrl={artist.artworkUrl} size={62} circular />
                     <View style={styles.rowMeta}>
                       <Text style={[styles.rowTitle, { color: theme.text }]}>{artist.name}</Text>
-                      <Text style={[styles.rowSub, { color: theme.textSecondary }]}>
-                        Artist · {artist.count} {artist.count === 1 ? 'track' : 'tracks'}
+                      <Text
+                        style={[
+                          styles.rowSub,
+                          { color: artist.isFollowed ? Palette.brandGreen : theme.textSecondary },
+                        ]}
+                      >
+                        {artist.isFollowed ? 'Following' : 'Artist'}
+                        {artist.count > 0
+                          ? ` · ${artist.count} ${artist.count === 1 ? 'track' : 'tracks'}`
+                          : ''}
                       </Text>
                     </View>
                   </Pressable>

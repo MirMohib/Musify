@@ -126,7 +126,8 @@ function buildLocalRelatedSnapshot(
   likedTrackIds: string[],
   discoveryTracks: Track[],
   explicitContent: boolean,
-  hiddenTrackIds: string[]
+  hiddenTrackIds: string[],
+  followedArtists: string[] = []
 ): RelatedListeningFeed {
   const historyTracks = collectListeningHistory(tracksById, recentlyPlayedIds, likedTrackIds);
   const { seedLabel, seedTracks } = buildListeningSeeds(historyTracks);
@@ -137,7 +138,7 @@ function buildLocalRelatedSnapshot(
     hiddenTrackIds,
     excludeSourceIds: ['radio'],
   });
-  const tracks = rankRelatedTracks(candidates, seedTracks, 14);
+  const tracks = rankRelatedTracks(candidates, seedTracks, 14, followedArtists);
   const albums = buildRelatedAlbums(tracks, seedTracks, 10);
   return { seedLabel, tracks, albums };
 }
@@ -191,6 +192,7 @@ export const useLibraryStore = create<LibraryState>((set, get) => ({
     }
 
     const hiddenList = Array.isArray(savedHidden) ? savedHidden : [];
+    const followedList = Array.isArray(savedFollowed) ? savedFollowed : [];
     const settingsSnapshot = useSettingsStore.getState().settings;
     const localRelated = buildLocalRelatedSnapshot(
       tracksById,
@@ -198,7 +200,8 @@ export const useLibraryStore = create<LibraryState>((set, get) => ({
       likedTrackIds,
       [],
       settingsSnapshot.explicitContent,
-      hiddenList
+      hiddenList,
+      followedList
     );
 
     set({
@@ -207,7 +210,7 @@ export const useLibraryStore = create<LibraryState>((set, get) => ({
       likedTrackIds,
       recentlyPlayedIds,
       playCountsByTrackId,
-      followedArtists: Array.isArray(savedFollowed) ? savedFollowed : [],
+      followedArtists: followedList,
       hiddenTrackIds: hiddenList,
       recentSearches,
       relatedFeed: localRelated,
@@ -404,7 +407,8 @@ export const useLibraryStore = create<LibraryState>((set, get) => ({
         state.likedTrackIds,
         state.discoveryFeed.allTracks,
         settings.explicitContent,
-        state.hiddenTrackIds
+        state.hiddenTrackIds,
+        state.followedArtists
       );
       return {
         tracksById: nextTracksById,
@@ -584,7 +588,8 @@ export const useLibraryStore = create<LibraryState>((set, get) => ({
           currentState.likedTrackIds,
           [...currentState.relatedFeed.tracks, ...feed.allTracks],
           settings.explicitContent,
-          currentState.hiddenTrackIds
+          currentState.hiddenTrackIds,
+          currentState.followedArtists
         );
         if (merged.tracks.length > currentState.relatedFeed.tracks.length) {
           set({ relatedFeed: merged });
@@ -614,6 +619,7 @@ export const useLibraryStore = create<LibraryState>((set, get) => ({
       existingCatalog: [...state.discoveryFeed.allTracks, ...Object.values(state.tracksById)],
       offlineOnly: settings.offlineOnly,
       dataSaver: settings.dataSaver,
+      followedArtists: state.followedArtists,
       filterOptions: {
         explicitContent: settings.explicitContent,
         hiddenTrackIds: state.hiddenTrackIds,

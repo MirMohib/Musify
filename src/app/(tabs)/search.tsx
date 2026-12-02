@@ -22,6 +22,7 @@ import { SongTile } from '@/components/SongTile';
 import { TrackArtwork } from '@/components/TrackArtwork';
 import { BROWSE_GENRES, type BrowseGenre } from '@/data/seedCatalog';
 import { FontFamily, Palette, Radii, Spacing } from '@/constants/theme';
+import { findArtistSearchMatches } from '@/services/recommendations/listeningRecommendations';
 import { customApiSourceProvider } from '@/services/sources/customApiSource';
 import { isTrackDownloadable, searchAllSources } from '@/services/sources/sourceRegistry';
 import { useDownloadStore } from '@/store/useDownloadStore';
@@ -103,6 +104,8 @@ export default function SearchScreen() {
 
   const discoveryFeed = useLibraryStore((s) => s.discoveryFeed);
   const tracksById = useLibraryStore((s) => s.tracksById);
+  const followedArtists = useLibraryStore((s) => s.followedArtists);
+  const toggleFollowArtist = useLibraryStore((s) => s.toggleFollowArtist);
   const hiddenTrackIds = useLibraryStore((s) => s.hiddenTrackIds);
   const recentSearches = useLibraryStore((s) => s.recentSearches);
   const addRecentSearch = useLibraryStore((s) => s.addRecentSearch);
@@ -125,6 +128,11 @@ export default function SearchScreen() {
   const visibleResults = useMemo(
     () => (downloadableOnly ? results.filter((t) => isTrackDownloadable(t)) : results),
     [results, downloadableOnly]
+  );
+
+  const matchedArtists = useMemo(
+    () => findArtistSearchMatches(visibleResults, query, followedArtists, 3),
+    [visibleResults, query, followedArtists]
   );
 
   const artworkPool = useMemo(() => {
@@ -385,6 +393,127 @@ export default function SearchScreen() {
               <View>
                 {sourceErrors.length > 0 && (
                   <Text style={styles.warningText}>{sourceErrors.join(' · ')}</Text>
+                )}
+                {matchedArtists.length > 0 && (
+                  <View style={styles.topResultSection}>
+                    <Text style={[styles.topResultHeading, { color: theme.text }]}>
+                      Artist
+                    </Text>
+                    <Pressable
+                      onPress={() =>
+                        router.push({
+                          pathname: '/artist/[id]',
+                          params: { id: matchedArtists[0].id, name: matchedArtists[0].name },
+                        })
+                      }
+                      style={({ pressed }) => [
+                        styles.artistSpotlightCard,
+                        { backgroundColor: theme.surfaceElevated },
+                        pressed && { opacity: 0.86 },
+                      ]}
+                      accessibilityLabel={`Open artist ${matchedArtists[0].name}`}
+                    >
+                      <TrackArtwork
+                        artworkUrl={matchedArtists[0].artworkUrl}
+                        localArtworkUri={matchedArtists[0].localArtworkUri}
+                        artworkAsset={matchedArtists[0].artworkAsset}
+                        dominantColor={matchedArtists[0].dominantColor}
+                        size={60}
+                        circular
+                      />
+                      <View style={styles.topResultMeta}>
+                        <Text style={styles.topResultTag}>
+                          {matchedArtists[0].isFollowed ? 'Following' : 'Artist'}
+                        </Text>
+                        <Text
+                          style={[styles.topResultTitle, { color: theme.text }]}
+                          numberOfLines={1}
+                        >
+                          {matchedArtists[0].name}
+                        </Text>
+                        <Text
+                          style={[styles.topResultArtist, { color: theme.textSecondary }]}
+                          numberOfLines={1}
+                        >
+                          {matchedArtists[0].trackCount}{' '}
+                          {matchedArtists[0].trackCount === 1 ? 'track' : 'tracks'} in results
+                        </Text>
+                      </View>
+                      <Pressable
+                        onPress={(e) => {
+                          e.stopPropagation();
+                          toggleFollowArtist(matchedArtists[0].name);
+                        }}
+                        style={[
+                          styles.artistFollowChip,
+                          {
+                            borderColor: matchedArtists[0].isFollowed
+                              ? Palette.brandGreen
+                              : theme.border,
+                            backgroundColor: matchedArtists[0].isFollowed
+                              ? 'rgba(29,185,84,0.16)'
+                              : 'transparent',
+                          },
+                        ]}
+                        hitSlop={6}
+                      >
+                        <Text
+                          style={[
+                            styles.artistFollowChipText,
+                            {
+                              color: matchedArtists[0].isFollowed
+                                ? Palette.brandGreen
+                                : theme.text,
+                            },
+                          ]}
+                        >
+                          {matchedArtists[0].isFollowed ? 'Following' : 'Follow'}
+                        </Text>
+                      </Pressable>
+                    </Pressable>
+
+                    {matchedArtists.length > 1 && (
+                      <ScrollView
+                        horizontal
+                        showsHorizontalScrollIndicator={false}
+                        contentContainerStyle={styles.secondaryArtistsRow}
+                      >
+                        {matchedArtists.slice(1).map((artist) => (
+                          <Pressable
+                            key={`${artist.id}-${artist.name}`}
+                            onPress={() =>
+                              router.push({
+                                pathname: '/artist/[id]',
+                                params: { id: artist.id, name: artist.name },
+                              })
+                            }
+                            style={({ pressed }) => [
+                              styles.secondaryArtistChip,
+                              {
+                                backgroundColor: theme.surfaceElevated,
+                                borderColor: artist.isFollowed ? Palette.brandGreen : theme.border,
+                              },
+                              pressed && { opacity: 0.8 },
+                            ]}
+                          >
+                            <TrackArtwork
+                              artworkUrl={artist.artworkUrl}
+                              localArtworkUri={artist.localArtworkUri}
+                              dominantColor={artist.dominantColor}
+                              size={24}
+                              circular
+                            />
+                            <Text
+                              style={[styles.secondaryArtistText, { color: theme.text }]}
+                              numberOfLines={1}
+                            >
+                              {artist.name}
+                            </Text>
+                          </Pressable>
+                        ))}
+                      </ScrollView>
+                    )}
+                  </View>
                 )}
                 {visibleResults[0] && (
                   <View style={styles.topResultSection}>
@@ -855,6 +984,42 @@ const styles = StyleSheet.create({
     backgroundColor: Palette.brandGreen,
     alignItems: 'center',
     justifyContent: 'center',
+  },
+  artistSpotlightCard: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    padding: Spacing.md,
+    borderRadius: Radii.xl,
+    gap: Spacing.md,
+  },
+  artistFollowChip: {
+    paddingHorizontal: 14,
+    paddingVertical: 7,
+    borderRadius: Radii.pill,
+    borderWidth: 1,
+  },
+  artistFollowChipText: {
+    fontFamily: FontFamily.bold,
+    fontSize: 12.5,
+  },
+  secondaryArtistsRow: {
+    paddingTop: Spacing.sm,
+    gap: 8,
+  },
+  secondaryArtistChip: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 8,
+    paddingLeft: 6,
+    paddingRight: 12,
+    paddingVertical: 6,
+    borderRadius: Radii.pill,
+    borderWidth: 1,
+  },
+  secondaryArtistText: {
+    fontFamily: FontFamily.semiBold,
+    fontSize: 12.5,
+    maxWidth: 140,
   },
   songsHeading: {
     fontFamily: FontFamily.bold,
