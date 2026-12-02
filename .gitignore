@@ -45,3 +45,4 @@ example
 # electron desktop artifacts
 electron/node_modules/
 electron/release/
+ota-out/

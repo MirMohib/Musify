@@ -1,8 +1,14 @@
 const { app, BrowserWindow, dialog, ipcMain, Menu, shell } = require('electron');
+const crypto = require('crypto');
 const fs = require('fs');
 const http = require('http');
 const https = require('https');
 const path = require('path');
+const zlib = require('zlib');
+
+const DESKTOP_OTA_MANIFEST_URL =
+  process.env.MUSIFY_DESKTOP_OTA_MANIFEST_URL ||
+  'https://github.com/MirMohib/Musify/releases/download/desktop-ota-latest/desktop-ota-manifest.json';
 
 const AUDIO_EXTS = new Set(['.mp3', '.m4a', '.wav', '.flac', '.ogg', '.aac', '.opus']);
 const MIME_MAP = {
@@ -42,11 +48,272 @@ function getDownloadsDir() {
   return dir;
 }
 
-function getWebDistRoot() {
+function getEmbeddedWebDistRoot() {
   if (app.isPackaged) {
     return path.join(process.resourcesPath, 'web-dist');
   }
   return path.resolve(__dirname, '..', 'dist');
+}
+
+function getOtaRootDir() {
+  const dir = path.join(app.getPath('userData'), 'ota-bundles');
+  fs.mkdirSync(dir, { recursive: true });
+  return dir;
+}
+
+function getOtaActiveStatePath() {
+  return path.join(app.getPath('userData'), 'ota-active.json');
+}
+
+function readEmbeddedBuildMeta() {
+  try {
+    const metaPath = path.join(getEmbeddedWebDistRoot(), 'ota-build-meta.json');
+    if (!fs.existsSync(metaPath)) return null;
+    return JSON.parse(fs.readFileSync(metaPath, 'utf8'));
+  } catch {
+    return null;
+  }
+}
+
+function readActiveOtaState() {
+  try {
+    const statePath = getOtaActiveStatePath();
+    if (!fs.existsSync(statePath)) return null;
+    const parsed = JSON.parse(fs.readFileSync(statePath, 'utf8'));
+    if (
+      parsed &&
+      parsed.appVersion === app.getVersion() &&
+      typeof parsed.activeDir === 'string' &&
+      fs.existsSync(path.join(parsed.activeDir, 'index.html'))
+    ) {
+      return parsed;
+    }
+  } catch {
+    // Fall back safely to embedded web-dist
+  }
+  return null;
+}
+
+function getWebDistRoot() {
+  const activeOta = readActiveOtaState();
+  if (activeOta) {
+    return activeOta.activeDir;
+  }
+  return getEmbeddedWebDistRoot();
+}
+
+function getOtaMetadata() {
+  const appVersion = app.getVersion() || '1.0.0';
+  const activeOta = readActiveOtaState();
+  const embeddedMeta = readEmbeddedBuildMeta();
+  const updateId = activeOta?.updateId || embeddedMeta?.updateId || null;
+  const createdAt = activeOta?.createdAt || embeddedMeta?.createdAt || null;
+  return {
+    appVersion,
+    enabled: true,
+    channel: 'desktop',
+    runtimeVersion: appVersion,
+    updateId,
+    shortUpdateId: updateId ? String(updateId).slice(0, 8) : null,
+    createdAt,
+    isEmbeddedLaunch: !activeOta,
+  };
+}
+
+function fetchBufferWithRedirects(urlString, timeoutMs = 20000, redirectDepth = 0) {
+  if (redirectDepth > 6) {
+    return Promise.reject(new Error('Too many redirects while fetching Desktop OTA update.'));
+  }
+  return new Promise((resolve, reject) => {
+    const client = urlString.startsWith('https') ? https : http;
+    const req = client.get(
+      urlString,
+      {
+        headers: {
+          'User-Agent': `Musify-Desktop/${app.getVersion() || '1.0.0'}`,
+          Accept: '*/*',
+        },
+        timeout: timeoutMs,
+      },
+      (res) => {
+        if (res.statusCode >= 300 && res.statusCode < 400 && res.headers.location) {
+          res.resume();
+          const nextUrl = new URL(res.headers.location, urlString).toString();
+          fetchBufferWithRedirects(nextUrl, timeoutMs, redirectDepth + 1)
+            .then(resolve)
+            .catch(reject);
+          return;
+        }
+        if (res.statusCode !== 200) {
+          res.resume();
+          reject(new Error(`HTTP ${res.statusCode} while checking Desktop OTA`));
+          return;
+        }
+        const chunks = [];
+        res.on('data', (chunk) => chunks.push(chunk));
+        res.on('end', () => resolve(Buffer.concat(chunks)));
+      }
+    );
+    req.on('timeout', () => {
+      req.destroy(new Error('Desktop OTA request timed out.'));
+    });
+    req.on('error', reject);
+  });
+}
+
+async function fetchDesktopOtaManifest() {
+  const raw = await fetchBufferWithRedirects(DESKTOP_OTA_MANIFEST_URL, 10000);
+  const manifest = JSON.parse(raw.toString('utf8'));
+  if (!manifest || typeof manifest.updateId !== 'string' || typeof manifest.bundleUrl !== 'string') {
+    throw new Error('Invalid Desktop OTA manifest format.');
+  }
+  return manifest;
+}
+
+async function checkDesktopOtaUpdate() {
+  try {
+    const manifest = await fetchDesktopOtaManifest();
+    const current = getOtaMetadata();
+    if (manifest.appVersion && manifest.appVersion !== current.appVersion) {
+      return {
+        status: 'up-to-date',
+        isUpdateAvailable: false,
+        isRollback: false,
+        updateId: current.updateId,
+        createdAt: current.createdAt,
+        message: `Newer desktop binary v${manifest.appVersion} requires installer update.`,
+      };
+    }
+
+    if (manifest.updateId && manifest.updateId !== current.updateId) {
+      return {
+        status: 'available',
+        isUpdateAvailable: true,
+        isRollback: false,
+        updateId: manifest.updateId,
+        createdAt: manifest.createdAt || null,
+        message: manifest.message || 'A new Musify Desktop update is ready to install.',
+      };
+    }
+
+    return {
+      status: 'up-to-date',
+      isUpdateAvailable: false,
+      isRollback: false,
+      updateId: current.updateId,
+      createdAt: current.createdAt,
+      message: 'Musify Desktop is up to date.',
+    };
+  } catch (err) {
+    return {
+      status: 'error',
+      isUpdateAvailable: false,
+      isRollback: false,
+      updateId: null,
+      createdAt: null,
+      message: err instanceof Error ? err.message : 'Unable to check for Desktop updates.',
+    };
+  }
+}
+
+async function downloadAndApplyDesktopOta(reloadImmediately = true) {
+  try {
+    const manifest = await fetchDesktopOtaManifest();
+    const current = getOtaMetadata();
+    if (manifest.appVersion && manifest.appVersion !== current.appVersion) {
+      return {
+        status: 'up-to-date',
+        applied: false,
+        updateId: current.updateId,
+        message: `Desktop update targets v${manifest.appVersion}.`,
+      };
+    }
+    if (manifest.updateId === current.updateId) {
+      return {
+        status: 'up-to-date',
+        applied: false,
+        updateId: current.updateId,
+        message: 'Musify Desktop is already on the latest update.',
+      };
+    }
+
+    const gzippedBuf = await fetchBufferWithRedirects(manifest.bundleUrl, 60000);
+    if (manifest.sha256) {
+      const actualHash = crypto.createHash('sha256').update(gzippedBuf).digest('hex');
+      if (actualHash !== manifest.sha256) {
+        throw new Error('Desktop OTA bundle checksum verification failed.');
+      }
+    }
+
+    const decompressed = zlib.gunzipSync(gzippedBuf).toString('utf8');
+    const payload = JSON.parse(decompressed);
+    if (!payload || typeof payload.files !== 'object' || !payload.files['index.html']) {
+      throw new Error('Desktop OTA bundle is incomplete (missing index.html).');
+    }
+
+    const safeFolder = String(manifest.updateId).replace(/[^a-zA-Z0-9_-]/g, '').slice(0, 24) || `${Date.now()}`;
+    const otaRoot = getOtaRootDir();
+    const targetDir = path.resolve(otaRoot, `ota_${safeFolder}_${Date.now()}`);
+    fs.mkdirSync(targetDir, { recursive: true });
+
+    for (const [relPath, b64] of Object.entries(payload.files)) {
+      const cleanRel = String(relPath).replace(/^\/+/, '');
+      const destFile = path.resolve(targetDir, cleanRel);
+      if (!destFile.startsWith(targetDir + path.sep)) {
+        throw new Error(`Unsafe file path in Desktop OTA bundle: ${relPath}`);
+      }
+      fs.mkdirSync(path.dirname(destFile), { recursive: true });
+      fs.writeFileSync(destFile, Buffer.from(String(b64), 'base64'));
+    }
+
+    if (!fs.existsSync(path.join(targetDir, 'index.html'))) {
+      throw new Error('Extracted Desktop OTA bundle missing index.html.');
+    }
+
+    const nextState = {
+      updateId: manifest.updateId,
+      appVersion: current.appVersion,
+      createdAt: manifest.createdAt || new Date().toISOString(),
+      activeDir: targetDir,
+    };
+    const tmpStatePath = `${getOtaActiveStatePath()}.tmp`;
+    fs.writeFileSync(tmpStatePath, JSON.stringify(nextState, null, 2), 'utf8');
+    fs.renameSync(tmpStatePath, getOtaActiveStatePath());
+
+    // Prune older OTA bundle folders in background
+    try {
+      for (const entry of fs.readdirSync(otaRoot)) {
+        const candidate = path.resolve(otaRoot, entry);
+        if (candidate !== targetDir) {
+          fs.rmSync(candidate, { recursive: true, force: true });
+        }
+      }
+    } catch {
+      // ignore cleanup failures
+    }
+
+    if (reloadImmediately && mainWindow && !mainWindow.isDestroyed()) {
+      setTimeout(() => {
+        if (mainWindow && !mainWindow.isDestroyed()) {
+          void mainWindow.loadURL(`http://127.0.0.1:${serverPort}/`);
+        }
+      }, 250);
+    }
+
+    return {
+      status: 'ready',
+      applied: true,
+      updateId: manifest.updateId,
+      message: 'Desktop update installed. Reloading Musify...',
+    };
+  } catch (err) {
+    return {
+      status: 'error',
+      applied: false,
+      updateId: null,
+      message: err instanceof Error ? err.message : 'Failed to install Desktop OTA update.',
+    };
+  }
 }
 
 function registerAllowedAudio(filePath) {
@@ -138,9 +405,9 @@ function streamAudioFileWithRange(req, res, targetPath) {
 }
 
 function startInternalStaticServer() {
-  const webRoot = getWebDistRoot();
   return new Promise((resolve) => {
     const server = http.createServer((req, res) => {
+      const webRoot = getWebDistRoot();
       const reqUrl = new URL(req.url || '/', 'http://127.0.0.1');
 
       if (reqUrl.pathname === '/__local_audio__') {
@@ -371,6 +638,16 @@ function registerIpcHandlers() {
       return 0;
     }
   });
+
+  ipcMain.on('ota:getMetadataSync', (event) => {
+    event.returnValue = getOtaMetadata();
+  });
+
+  ipcMain.handle('ota:check', async () => checkDesktopOtaUpdate());
+
+  ipcMain.handle('ota:downloadAndApply', async (_event, reloadImmediately) =>
+    downloadAndApplyDesktopOta(reloadImmediately !== false)
+  );
 }
 
 function createWindow() {

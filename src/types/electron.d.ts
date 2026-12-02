@@ -39,6 +39,32 @@ export interface ElectronWindowBridge {
     toggleMaximize: () => void;
     close: () => void;
   };
+  updates?: {
+    getMetadataSync: () => {
+      appVersion: string;
+      enabled: boolean;
+      channel: string | null;
+      runtimeVersion: string;
+      updateId: string | null;
+      shortUpdateId: string | null;
+      createdAt: string | null;
+      isEmbeddedLaunch: boolean;
+    };
+    check: () => Promise<{
+      status: 'available' | 'up-to-date' | 'disabled' | 'error';
+      isUpdateAvailable: boolean;
+      isRollback: boolean;
+      updateId: string | null;
+      createdAt: string | null;
+      message: string;
+    }>;
+    downloadAndApply: (reloadImmediately?: boolean) => Promise<{
+      status: 'ready' | 'up-to-date' | 'disabled' | 'error';
+      applied: boolean;
+      updateId: string | null;
+      message: string;
+    }>;
+  };
 }
 
 declare global {

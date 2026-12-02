@@ -57,6 +57,7 @@
     "ios": "expo start --ios",
     "web": "expo start --web",
     "desktop:build:web": "expo export --platform web",
+    "desktop:pack:ota": "node scripts/pack-desktop-ota.js",
     "desktop:install": "npm --prefix electron install",
     "desktop:preview": "npm run desktop:build:web && npm --prefix electron start",
     "lint": "expo lint",

@@ -24,4 +24,10 @@ contextBridge.exposeInMainWorld('electronAPI', {
     removeTrackFile: (localUri) => ipcRenderer.invoke('downloads:remove', localUri),
     getDownloadsTotalBytes: () => ipcRenderer.invoke('downloads:totalBytes'),
   },
+  updates: {
+    getMetadataSync: () => ipcRenderer.sendSync('ota:getMetadataSync'),
+    check: () => ipcRenderer.invoke('ota:check'),
+    downloadAndApply: (reloadImmediately = true) =>
+      ipcRenderer.invoke('ota:downloadAndApply', reloadImmediately),
+  },
 });

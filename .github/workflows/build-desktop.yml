@@ -40,6 +40,9 @@ jobs:
       - name: Export Expo Web SPA bundle
         run: npm run desktop:build:web
 
+      - name: Stamp Desktop OTA build metadata
+        run: node scripts/pack-desktop-ota.js --meta-only
+
       - name: Install Electron desktop dependencies
         run: npm --prefix electron install
 

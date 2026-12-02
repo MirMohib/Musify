@@ -9,16 +9,24 @@ import type {
 export type { OtaUpdateStatus } from '@/services/updates/appUpdateService';
 
 export function getAppUpdateMetadata(): AppUpdateMetadata {
-  const desktopVersion =
+  if (typeof window !== 'undefined' && window.electronAPI?.updates?.getMetadataSync) {
+    try {
+      return window.electronAPI.updates.getMetadataSync();
+    } catch {
+      // Fall through to default metadata
+    }
+  }
+
+  const fallbackVersion =
     typeof window !== 'undefined' && window.electronAPI?.appVersion
       ? window.electronAPI.appVersion
       : appConfig?.expo?.version ?? '1.0.0';
 
   return {
-    appVersion: desktopVersion,
+    appVersion: fallbackVersion,
     enabled: false,
     channel: typeof window !== 'undefined' && window.electronAPI?.isElectron ? 'desktop' : 'web',
-    runtimeVersion: desktopVersion,
+    runtimeVersion: fallbackVersion,
     updateId: null,
     shortUpdateId: null,
     createdAt: null,
@@ -29,23 +37,31 @@ export function getAppUpdateMetadata(): AppUpdateMetadata {
 export async function checkForOtaUpdate(
   _options?: OtaOperationOptions
 ): Promise<OtaCheckResult> {
+  if (typeof window !== 'undefined' && window.electronAPI?.updates?.check) {
+    return window.electronAPI.updates.check();
+  }
+
   return {
     status: 'disabled',
     isUpdateAvailable: false,
     isRollback: false,
     updateId: null,
     createdAt: null,
-    message: 'Mobile OTA updates do not apply to Web/Desktop builds.',
+    message: 'Direct OTA updates are available in the installed Musify Desktop & Mobile apps.',
   };
 }
 
 export async function downloadAndApplyOtaUpdate(
-  _options?: OtaOperationOptions
+  options?: OtaOperationOptions
 ): Promise<OtaApplyResult> {
+  if (typeof window !== 'undefined' && window.electronAPI?.updates?.downloadAndApply) {
+    return window.electronAPI.updates.downloadAndApply(options?.reloadImmediately ?? true);
+  }
+
   return {
     status: 'disabled',
     applied: false,
     updateId: null,
-    message: 'Mobile OTA updates do not apply to Web/Desktop builds.',
+    message: 'Direct OTA updates are available in the installed Musify Desktop & Mobile apps.',
   };
 }

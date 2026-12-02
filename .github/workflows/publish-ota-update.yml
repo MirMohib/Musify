@@ -25,6 +25,9 @@ on:
       - 'package.json'
       - 'app.json'
 
+permissions:
+  contents: write
+
 jobs:
   publish-ota:
     runs-on: ubuntu-latest
@@ -72,3 +75,51 @@ jobs:
             MSG="CI OTA update"
           fi
           npx --yes eas-cli update --branch "$BRANCH" --message "$MSG" --non-interactive
+
+  publish-desktop-ota:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: 'npm'
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: Export Expo Web SPA bundle
+        run: npm run desktop:build:web
+
+      - name: Pack Desktop OTA bundle & manifest
+        env:
+          INPUT_MESSAGE: ${{ inputs.message }}
+          COMMIT_MESSAGE: ${{ github.event.head_commit.message }}
+        run: |
+          MSG="${INPUT_MESSAGE:-$COMMIT_MESSAGE}"
+          if [ -z "$MSG" ]; then
+            MSG="Latest Musify Desktop update"
+          fi
+          MUSIFY_OTA_MESSAGE="$MSG" node scripts/pack-desktop-ota.js
+
+      - name: Publish Desktop OTA assets to rolling GitHub Release
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          COMMIT_SHA: ${{ github.sha }}
+          INPUT_MESSAGE: ${{ inputs.message }}
+          COMMIT_MESSAGE: ${{ github.event.head_commit.message }}
+        run: |
+          TAG="desktop-ota-latest"
+          MSG="${INPUT_MESSAGE:-$COMMIT_MESSAGE}"
+          NOTES="Automatic Desktop Direct OTA bundle for commit ${COMMIT_SHA:0:8}. ${MSG}"
+          if gh release view "$TAG" >/dev/null 2>&1; then
+            gh release upload "$TAG" ota-out/desktop-ota-manifest.json ota-out/musify-desktop-ota.json.gz --clobber
+            gh release edit "$TAG" --notes "$NOTES"
+          else
+            gh release create "$TAG" ota-out/desktop-ota-manifest.json ota-out/musify-desktop-ota.json.gz \
+              --title "Musify Desktop OTA (Latest)" \
+              --notes "$NOTES"
+          fi
