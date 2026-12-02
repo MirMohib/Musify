@@ -1,3 +1,5 @@
+import { Platform } from 'react-native';
+
 import { audioService } from '@/services/audio/AudioService';
 import { archiveSourceProvider } from '@/services/sources/archiveSource';
 import * as db from '@/services/storage/database';
@@ -297,5 +299,24 @@ describe('usePlayerStore & useLibraryStore', () => {
     await usePlayerStore.getState().next();
     expect(usePlayerStore.getState().isPlaying).toBe(false);
     expect(usePlayerStore.getState().queue.map((t) => t.id)).toEqual([TRACK_1.id]);
+  });
+
+  it('does not auto-trigger OS folder scan dialog during hydrate on web/desktop', async () => {
+    const originalOS = Platform.OS;
+    Object.defineProperty(Platform, 'OS', { value: 'web', configurable: true });
+    const rescanSpy = jest.fn(async () => ({ count: 0 }));
+    const prevRescan = useLibraryStore.getState().rescanDeviceMusic;
+    useLibraryStore.setState({ rescanDeviceMusic: rescanSpy });
+    useSettingsStore.setState({
+      settings: { ...db.DEFAULT_SETTINGS, offlineOnly: true },
+    });
+
+    try {
+      await useLibraryStore.getState().hydrate();
+      expect(rescanSpy).not.toHaveBeenCalled();
+    } finally {
+      Object.defineProperty(Platform, 'OS', { value: originalOS, configurable: true });
+      useLibraryStore.setState({ rescanDeviceMusic: prevRescan });
+    }
   });
 });

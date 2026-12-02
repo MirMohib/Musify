@@ -1,3 +1,4 @@
+import { Platform } from 'react-native';
 import { create } from 'zustand';
 
 import {
@@ -217,10 +218,13 @@ export const useLibraryStore = create<LibraryState>((set, get) => ({
       isHydrated: true,
     });
 
-    // Automatically scan local device audio files on startup
-    get()
-      .rescanDeviceMusic(true)
-      .catch(() => {});
+    // Automatically scan local device audio files on mobile startup;
+    // on web/desktop, stored local tracks are already loaded above without popping open an OS folder dialog.
+    if (Platform.OS !== 'web') {
+      get()
+        .rescanDeviceMusic(true)
+        .catch(() => {});
+    }
 
     // Fetch live remote recommendations unless offlineOnly is active
     const offlineOnly = useSettingsStore.getState().settings.offlineOnly;

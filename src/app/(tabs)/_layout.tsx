@@ -4,9 +4,11 @@ import React from 'react';
 import { MusifyTabBar } from '@/components/MusifyTabBar';
 import { ProfileDrawer } from '@/components/ProfileDrawer';
 import { useIsDesktop } from '@/hooks/useIsDesktop';
+import { useAppTheme } from '@/store/useSettingsStore';
 
 export default function TabsLayout() {
   const { isDesktop } = useIsDesktop();
+  const theme = useAppTheme();
 
   return (
     <>
@@ -14,6 +16,7 @@ export default function TabsLayout() {
         tabBar={(props) => (isDesktop ? null : <MusifyTabBar {...props} />)}
         screenOptions={{
           headerShown: false,
+          sceneStyle: { backgroundColor: theme.background },
         }}
       >
         <Tabs.Screen name="index" options={{ title: 'Home' }} />
