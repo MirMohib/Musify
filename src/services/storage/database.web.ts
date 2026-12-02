@@ -3,7 +3,7 @@
  * Uses Electron disk storage when running in desktop shell, and localStorage in browsers.
  */
 
-import type { DownloadRecord, Playlist, Track } from '@/types/music';
+import type { AppSettings, DownloadRecord, Playlist, Track, UserProfile } from '@/types/music';
 
 export interface RecentSearchItem {
   id: string;
@@ -275,3 +275,29 @@ export async function setKvJson<T>(key: string, value: T): Promise<void> {
   db.kv[key] = value;
   schedulePersist();
 }
+
+export const DEFAULT_SETTINGS: AppSettings = {
+  audioQuality: 'high',
+  downloadQuality: 'high',
+  maxDownloadStorageMb: 2048,
+  downloadLocation: 'documents',
+  offlineOnly: false,
+  themeMode: 'dark',
+  explicitContent: true,
+  dataSaver: false,
+  customApiUrl: '',
+  customApiDownloadable: true,
+  autoplaySimilar: true,
+};
+
+export const DEFAULT_PROFILE: UserProfile = {
+  name: 'Listener',
+  email: '',
+  playlistsCount: 0,
+  followersCount: 0,
+  followingCount: 0,
+  favoriteArtists: [],
+  favoritePodcasts: [],
+  isGuest: false,
+  onboarded: false,
+};
