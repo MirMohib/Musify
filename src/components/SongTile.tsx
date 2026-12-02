@@ -1,6 +1,6 @@
 import { Ionicons } from '@expo/vector-icons';
 import * as Haptics from 'expo-haptics';
-import React from 'react';
+import React, { useState } from 'react';
 import {
   ActivityIndicator,
   Alert,
@@ -13,8 +13,11 @@ import {
 import { PlayingEqualizer } from '@/components/PlayingEqualizer';
 import { TrackArtwork } from '@/components/TrackArtwork';
 import { FontFamily, Palette, Radii, Spacing } from '@/constants/theme';
+import { useIsDesktop } from '@/hooks/useIsDesktop';
+import { isMeaningfulAlbumName } from '@/services/recommendations/listeningRecommendations';
 import { isTrackDownloadable } from '@/services/sources/sourceRegistry';
 import { useDownloadStore } from '@/store/useDownloadStore';
+import { useLibraryStore } from '@/store/useLibraryStore';
 import { usePlayerStore } from '@/store/usePlayerStore';
 import { useAppTheme } from '@/store/useSettingsStore';
 import type { DownloadRecord, Track } from '@/types/music';
@@ -46,7 +49,11 @@ export const SongTile = React.memo(function SongTile({
   onDownloadPress,
 }: SongTileProps) {
   const theme = useAppTheme();
+  const { isDesktop, isWideDesktop } = useIsDesktop();
+  const [hovered, setHovered] = useState(false);
   const isRowPlaying = usePlayerStore((s) => isActive && s.isPlaying);
+  const isLiked = useLibraryStore((s) => s.likedTrackIds.includes(track.id));
+  const toggleLike = useLibraryStore((s) => s.toggleLike);
   const storeDownloadRecord = useDownloadStore((s) => s.downloads[track.id]);
   const downloadTrack = useDownloadStore((s) => s.downloadTrack);
   const pauseDownload = useDownloadStore((s) => s.pauseDownload);
@@ -84,22 +91,37 @@ export const SongTile = React.memo(function SongTile({
   return (
     <Pressable
       onPress={onPress}
+      onHoverIn={() => setHovered(true)}
+      onHoverOut={() => setHovered(false)}
       style={({ pressed }) => [
         styles.row,
+        isDesktop && styles.desktopRow,
+        isDesktop && isActive && styles.desktopRowActive,
+        isDesktop && hovered && styles.desktopRowHover,
         pressed && { opacity: 0.72 },
       ]}
       accessibilityRole="button"
       accessibilityLabel={`Play ${track.title} by ${track.artist}`}
     >
       {indexNumber !== undefined && (
-        <Text
-          style={[
-            styles.indexText,
-            { color: isActive ? Palette.brandGreen : theme.textSecondary },
-          ]}
-        >
-          {indexNumber}
-        </Text>
+        <View style={styles.indexCol}>
+          {isDesktop && hovered ? (
+            <Ionicons
+              name={isRowPlaying ? 'pause' : 'play'}
+              size={15}
+              color={isActive ? Palette.brandGreen : Palette.white}
+            />
+          ) : (
+            <Text
+              style={[
+                styles.indexText,
+                { color: isActive ? Palette.brandGreen : theme.textSecondary },
+              ]}
+            >
+              {indexNumber}
+            </Text>
+          )}
+        </View>
       )}
 
       {showArtwork && (
@@ -161,7 +183,39 @@ export const SongTile = React.memo(function SongTile({
         )}
       </View>
 
+      {isWideDesktop && (
+        <View style={styles.desktopAlbumCol}>
+          <Text style={[styles.desktopAlbumText, { color: theme.textSecondary }]} numberOfLines={1}>
+            {isMeaningfulAlbumName(track.album) ? track.album : getSourceLabel(track.sourceId)}
+          </Text>
+        </View>
+      )}
+
       <View style={styles.actions}>
+        {isDesktop && (hovered || isLiked) && (
+          <Pressable
+            onPress={(e) => {
+              e.stopPropagation();
+              void toggleLike(track);
+            }}
+            hitSlop={8}
+            style={styles.actionBtn}
+            accessibilityLabel={isLiked ? 'Unlike track' : 'Like track'}
+          >
+            <Ionicons
+              name={isLiked ? 'heart' : 'heart-outline'}
+              size={17}
+              color={isLiked ? Palette.brandGreen : theme.textSecondary}
+            />
+          </Pressable>
+        )}
+
+        {isDesktop && track.durationMs > 0 && (
+          <Text style={[styles.desktopDuration, { color: theme.textSecondary }]}>
+            {formatDuration(track.durationMs)}
+          </Text>
+        )}
+
         {showDownloadAction && canDownload && (
           <Pressable
             onPress={(e) => {
@@ -225,12 +279,43 @@ const styles = StyleSheet.create({
     paddingHorizontal: Spacing.lg,
     minHeight: 62,
   },
-  indexText: {
+  desktopRow: {
+    marginHorizontal: Spacing.md,
+    paddingHorizontal: 12,
+    borderRadius: Radii.md,
+    minHeight: 56,
+  },
+  desktopRowActive: {
+    backgroundColor: 'rgba(29,185,84,0.08)',
+  },
+  desktopRowHover: {
+    backgroundColor: 'rgba(255,255,255,0.07)',
+  },
+  indexCol: {
     width: 24,
+    alignItems: 'center',
+    justifyContent: 'center',
+    marginRight: Spacing.sm,
+  },
+  indexText: {
     fontFamily: FontFamily.medium,
     fontSize: 13,
     textAlign: 'center',
-    marginRight: Spacing.sm,
+  },
+  desktopAlbumCol: {
+    width: '24%',
+    paddingHorizontal: Spacing.sm,
+  },
+  desktopAlbumText: {
+    fontFamily: FontFamily.regular,
+    fontSize: 12.5,
+  },
+  desktopDuration: {
+    fontFamily: FontFamily.regular,
+    fontSize: 12,
+    minWidth: 38,
+    textAlign: 'right',
+    marginRight: 4,
   },
   artwork: {
     marginRight: Spacing.md,

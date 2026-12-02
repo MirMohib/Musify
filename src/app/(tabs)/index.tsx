@@ -18,6 +18,7 @@ import { PlaylistCard } from '@/components/PlaylistCard';
 import { ProfileAvatar } from '@/components/ProfileAvatar';
 import { HomeFeedSkeleton } from '@/components/SkeletonLoader';
 import { TrackArtwork } from '@/components/TrackArtwork';
+import { DesktopHeroBanner } from '@/components/desktop/DesktopHeroBanner';
 import { FontFamily, Palette, Radii, Spacing } from '@/constants/theme';
 import { useIsDesktop } from '@/hooks/useIsDesktop';
 import {
@@ -407,6 +408,31 @@ export default function HomeScreen() {
     0.72
   );
 
+  const heroSpotlightTrack =
+    currentTrack ??
+    followedArtistsFeed[0] ??
+    relatedTracks[0] ??
+    recommendedTracks[0] ??
+    recentTracks[0] ??
+    musicTrending[0] ??
+    null;
+
+  const heroQueuePool = useMemo(() => {
+    const merged = [
+      ...followedArtistsFeed,
+      ...relatedTracks,
+      ...recommendedTracks,
+      ...recentTracks,
+      ...musicTrending,
+    ];
+    const seen = new Set<string>();
+    return merged.filter((t) => {
+      if (seen.has(t.id)) return false;
+      seen.add(t.id);
+      return true;
+    });
+  }, [followedArtistsFeed, relatedTracks, recommendedTracks, recentTracks, musicTrending]);
+
   return (
     <ScrollView
       style={[styles.root, { backgroundColor: theme.backgroundHome }]}
@@ -512,6 +538,14 @@ export default function HomeScreen() {
           </ScrollView>
         </View>
 
+        {/* Dynamic Desktop Featured Hero Banner */}
+        {isDesktop && showMusic && (
+          <DesktopHeroBanner
+            spotlightTrack={heroSpotlightTrack}
+            queuePool={heroQueuePool}
+          />
+        )}
+
         {/* Compact Quick Access Grid */}
         <View style={[styles.quickGrid, isDesktop && { justifyContent: 'flex-start', gap: 12 }]}>
           {quickTiles.slice(0, isDesktop ? 6 : 8).map((tile) => {
@@ -520,13 +554,25 @@ export default function HomeScreen() {
               <Pressable
                 key={tile.key}
                 onPress={tile.onPress}
-                style={({ pressed }) => [
+                style={({
+                  hovered,
+                  pressed,
+                }: {
+                  hovered?: boolean;
+                  pressed: boolean;
+                }) => [
                   styles.quickTile,
                   { backgroundColor: theme.surfaceElevated },
                   isDesktop && {
                     height: 68,
                     width: isWideDesktop ? '32.2%' : '48.8%',
+                    borderRadius: Radii.md,
+                    borderWidth: 1,
+                    borderColor: hovered
+                      ? 'rgba(255,255,255,0.16)'
+                      : 'rgba(255,255,255,0.05)',
                   },
+                  isDesktop && hovered && { backgroundColor: 'rgba(255,255,255,0.12)' },
                   pressed && { opacity: 0.78 },
                 ]}
               >
@@ -574,6 +620,17 @@ export default function HomeScreen() {
                     </Text>
                   </View>
                 </View>
+
+                {isDesktop && (
+                  <View style={styles.quickPlayBubble}>
+                    <Ionicons
+                      name={tile.isActive && isPlaying ? 'pause' : 'play'}
+                      size={14}
+                      color="#08080C"
+                      style={!(tile.isActive && isPlaying) ? { marginLeft: 1 } : undefined}
+                    />
+                  </View>
+                )}
               </Pressable>
             );
           })}
@@ -753,6 +810,15 @@ const styles = StyleSheet.create({
     fontFamily: FontFamily.bold,
     fontSize: 12.5,
     lineHeight: 16,
+  },
+  quickPlayBubble: {
+    width: 30,
+    height: 30,
+    borderRadius: 15,
+    backgroundColor: Palette.brandGreen,
+    alignItems: 'center',
+    justifyContent: 'center',
+    marginRight: 12,
   },
   sectionBlock: {
     marginTop: Spacing.xl,

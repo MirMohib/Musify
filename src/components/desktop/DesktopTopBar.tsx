@@ -1,5 +1,5 @@
 import { Ionicons } from '@expo/vector-icons';
-import { usePathname, useRouter } from 'expo-router';
+import { useRouter } from 'expo-router';
 import React from 'react';
 import { Pressable, StyleSheet, Text, View } from 'react-native';
 
@@ -10,11 +10,13 @@ import { useSettingsStore } from '@/store/useSettingsStore';
 
 export function DesktopTopBar() {
   const router = useRouter();
-  const pathname = usePathname();
   const profile = useSettingsStore((s) => s.profile);
+  const offlineOnly = useSettingsStore((s) => s.settings.offlineOnly);
+
   const rightPanelOpen = useDesktopUiStore((s) => s.rightPanelOpen);
   const rightPanelTab = useDesktopUiStore((s) => s.rightPanelTab);
   const toggleRightPanel = useDesktopUiStore((s) => s.toggleRightPanel);
+  const setCommandPaletteOpen = useDesktopUiStore((s) => s.setCommandPaletteOpen);
 
   const handleBack = () => {
     if (router.canGoBack()) {
@@ -35,85 +37,123 @@ export function DesktopTopBar() {
       <View style={styles.leftGroup}>
         <Pressable
           onPress={handleBack}
-          style={({ pressed }) => [styles.navCircle, pressed && { opacity: 0.7 }]}
+          style={({ hovered, pressed }: { hovered?: boolean; pressed: boolean }) => [
+            styles.navCircle,
+            hovered && styles.navCircleHover,
+            pressed && { opacity: 0.72 },
+          ]}
           accessibilityLabel="Go back"
         >
-          <Ionicons name="chevron-back" size={18} color={Palette.white} />
+          <Ionicons name="chevron-back" size={17} color={Palette.white} />
         </Pressable>
 
         <Pressable
           onPress={handleForward}
-          style={({ pressed }) => [styles.navCircle, pressed && { opacity: 0.7 }]}
+          style={({ hovered, pressed }: { hovered?: boolean; pressed: boolean }) => [
+            styles.navCircle,
+            hovered && styles.navCircleHover,
+            pressed && { opacity: 0.72 },
+          ]}
           accessibilityLabel="Go forward"
         >
-          <Ionicons name="chevron-forward" size={18} color={Palette.white} />
+          <Ionicons name="chevron-forward" size={17} color={Palette.white} />
         </Pressable>
 
-        {!pathname.startsWith('/search') && (
-          <Pressable
-            onPress={() => router.replace('/(tabs)/search')}
-            style={({ pressed }) => [styles.quickSearchBtn, pressed && { opacity: 0.85 }]}
-          >
-            <Ionicons name="search" size={16} color="#121212" />
-            <Text style={styles.quickSearchPlaceholder}>
-              What do you want to listen to? (Ctrl+K)
-            </Text>
-          </Pressable>
-        )}
+        {/* Glassmorphic Spotlight Search Trigger */}
+        <Pressable
+          onPress={() => setCommandPaletteOpen(true)}
+          style={({ hovered, pressed }: { hovered?: boolean; pressed: boolean }) => [
+            styles.spotlightBar,
+            hovered && styles.spotlightBarHover,
+            pressed && { opacity: 0.9 },
+          ]}
+          accessibilityLabel="Open quick command search"
+        >
+          <Ionicons name="search" size={16} color="#9E9EA8" />
+          <Text style={styles.spotlightPlaceholder} numberOfLines={1}>
+            Search songs, artists, or jump anywhere...
+          </Text>
+          <View style={styles.kbdBadge}>
+            <Text style={styles.kbdText}>Ctrl K</Text>
+          </View>
+        </Pressable>
       </View>
 
       <View style={styles.rightGroup}>
-        <Pressable
-          onPress={() => toggleRightPanel('lyrics')}
-          style={[
-            styles.iconPillBtn,
-            rightPanelOpen && rightPanelTab === 'lyrics' && styles.iconPillBtnActive,
-          ]}
-          accessibilityLabel="Toggle Lyrics Panel"
-        >
-          <Ionicons
-            name="musical-note"
-            size={15}
-            color={
-              rightPanelOpen && rightPanelTab === 'lyrics' ? Palette.brandGreen : '#B3B3B3'
-            }
-          />
-          <Text
-            style={[
-              styles.iconPillText,
-              rightPanelOpen && rightPanelTab === 'lyrics' && { color: Palette.brandGreen },
-            ]}
-          >
-            Lyrics
-          </Text>
-        </Pressable>
+        {offlineOnly && (
+          <View style={styles.offlineBadge}>
+            <Ionicons name="cloud-offline-outline" size={13} color="#FBBF24" />
+            <Text style={styles.offlineBadgeText}>Offline</Text>
+          </View>
+        )}
+
+        <View style={styles.panelTabsWrap}>
+          {(
+            [
+              { id: 'now-playing', icon: 'disc-outline', label: 'Studio' },
+              { id: 'lyrics', icon: 'mic-outline', label: 'Lyrics' },
+              { id: 'queue', icon: 'list-outline', label: 'Queue' },
+            ] as const
+          ).map((tab) => {
+            const active = rightPanelOpen && rightPanelTab === tab.id;
+            return (
+              <Pressable
+                key={tab.id}
+                onPress={() => toggleRightPanel(tab.id)}
+                style={({ hovered }: { hovered?: boolean }) => [
+                  styles.panelPill,
+                  active && styles.panelPillActive,
+                  hovered && !active && styles.panelPillHover,
+                ]}
+              >
+                <Ionicons
+                  name={tab.icon}
+                  size={14}
+                  color={active ? '#0A0A0E' : '#B8B8C2'}
+                />
+                <Text style={[styles.panelPillText, active && styles.panelPillTextActive]}>
+                  {tab.label}
+                </Text>
+              </Pressable>
+            );
+          })}
+        </View>
 
         <Pressable
           onPress={() => router.push('/stats' as never)}
-          style={styles.circleAction}
-          accessibilityLabel="Listening stats"
+          style={({ hovered }: { hovered?: boolean }) => [
+            styles.circleAction,
+            hovered && styles.navCircleHover,
+          ]}
+          accessibilityLabel="Listening recap"
         >
-          <Ionicons name="stats-chart-outline" size={17} color={Palette.white} />
+          <Ionicons name="stats-chart-outline" size={16} color="#D8D8E2" />
         </Pressable>
 
         <Pressable
           onPress={() => router.push('/settings')}
-          style={styles.circleAction}
+          style={({ hovered }: { hovered?: boolean }) => [
+            styles.circleAction,
+            hovered && styles.navCircleHover,
+          ]}
           accessibilityLabel="Settings"
         >
-          <Ionicons name="settings-outline" size={17} color={Palette.white} />
+          <Ionicons name="settings-outline" size={16} color="#D8D8E2" />
         </Pressable>
 
         <Pressable
           onPress={() => router.push('/profile')}
-          style={({ pressed }) => [styles.profilePill, pressed && { opacity: 0.82 }]}
+          style={({ hovered, pressed }: { hovered?: boolean; pressed: boolean }) => [
+            styles.profilePill,
+            hovered && styles.profilePillHover,
+            pressed && { opacity: 0.85 },
+          ]}
           accessibilityLabel="Open profile"
         >
           <ProfileAvatar size={26} onPress={() => router.push('/profile')} />
           <Text style={styles.profileName} numberOfLines={1}>
             {profile.name}
           </Text>
-          <Ionicons name="chevron-down" size={14} color={Palette.white} />
         </Pressable>
       </View>
     </View>
@@ -122,12 +162,12 @@ export function DesktopTopBar() {
 
 const styles = StyleSheet.create({
   topBar: {
-    height: 64,
-    paddingHorizontal: Spacing.xl,
+    height: 60,
+    paddingHorizontal: Spacing.lg,
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'space-between',
-    backgroundColor: 'rgba(18,18,18,0.88)',
+    backgroundColor: 'rgba(16,16,20,0.92)',
     borderBottomWidth: 1,
     borderBottomColor: 'rgba(255,255,255,0.06)',
     zIndex: 10,
@@ -135,7 +175,7 @@ const styles = StyleSheet.create({
   leftGroup: {
     flexDirection: 'row',
     alignItems: 'center',
-    gap: 10,
+    gap: 8,
     flex: 1,
     minWidth: 0,
   },
@@ -143,26 +183,48 @@ const styles = StyleSheet.create({
     width: 32,
     height: 32,
     borderRadius: 16,
-    backgroundColor: 'rgba(0,0,0,0.7)',
+    backgroundColor: 'rgba(255,255,255,0.06)',
     alignItems: 'center',
     justifyContent: 'center',
   },
-  quickSearchBtn: {
-    marginLeft: 8,
-    height: 36,
-    maxWidth: 340,
+  navCircleHover: {
+    backgroundColor: 'rgba(255,255,255,0.14)',
+  },
+  spotlightBar: {
+    marginLeft: 6,
+    height: 38,
+    maxWidth: 380,
     flex: 1,
-    backgroundColor: Palette.white,
+    backgroundColor: '#1B1B22',
     borderRadius: Radii.pill,
-    paddingHorizontal: 14,
+    borderWidth: 1,
+    borderColor: 'rgba(255,255,255,0.09)',
+    paddingLeft: 14,
+    paddingRight: 8,
     flexDirection: 'row',
     alignItems: 'center',
-    gap: 8,
+    gap: 9,
   },
-  quickSearchPlaceholder: {
+  spotlightBarHover: {
+    backgroundColor: '#23232C',
+    borderColor: 'rgba(255,255,255,0.18)',
+  },
+  spotlightPlaceholder: {
+    flex: 1,
     fontFamily: FontFamily.medium,
     fontSize: 12.5,
-    color: '#535353',
+    color: '#9E9EA8',
+  },
+  kbdBadge: {
+    paddingHorizontal: 8,
+    paddingVertical: 3,
+    borderRadius: Radii.pill,
+    backgroundColor: 'rgba(255,255,255,0.07)',
+  },
+  kbdText: {
+    fontFamily: FontFamily.bold,
+    fontSize: 10.5,
+    color: '#BDBDC7',
   },
   rightGroup: {
     flexDirection: 'row',
@@ -170,28 +232,58 @@ const styles = StyleSheet.create({
     gap: 8,
     marginLeft: 12,
   },
-  iconPillBtn: {
+  offlineBadge: {
     flexDirection: 'row',
     alignItems: 'center',
     gap: 5,
-    paddingHorizontal: 11,
-    height: 32,
+    paddingHorizontal: 10,
+    height: 28,
     borderRadius: Radii.pill,
-    backgroundColor: 'rgba(255,255,255,0.08)',
+    backgroundColor: 'rgba(251,191,36,0.14)',
   },
-  iconPillBtnActive: {
-    backgroundColor: 'rgba(29,185,84,0.16)',
+  offlineBadgeText: {
+    fontFamily: FontFamily.bold,
+    fontSize: 11,
+    color: '#FBBF24',
   },
-  iconPillText: {
+  panelTabsWrap: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    backgroundColor: '#1B1B22',
+    borderRadius: Radii.pill,
+    padding: 3,
+    gap: 2,
+    borderWidth: 1,
+    borderColor: 'rgba(255,255,255,0.07)',
+  },
+  panelPill: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 5,
+    paddingHorizontal: 10,
+    paddingVertical: 5,
+    borderRadius: Radii.pill,
+  },
+  panelPillHover: {
+    backgroundColor: 'rgba(255,255,255,0.06)',
+  },
+  panelPillActive: {
+    backgroundColor: Palette.brandGreen,
+  },
+  panelPillText: {
     fontFamily: FontFamily.semiBold,
-    fontSize: 12,
-    color: '#B3B3B3',
+    fontSize: 11.5,
+    color: '#B8B8C2',
+  },
+  panelPillTextActive: {
+    color: '#0A0A0E',
+    fontFamily: FontFamily.bold,
   },
   circleAction: {
     width: 32,
     height: 32,
     borderRadius: 16,
-    backgroundColor: 'rgba(0,0,0,0.68)',
+    backgroundColor: 'rgba(255,255,255,0.06)',
     alignItems: 'center',
     justifyContent: 'center',
   },
@@ -199,15 +291,20 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'center',
     gap: 8,
-    backgroundColor: '#000000',
+    backgroundColor: '#1B1B22',
     borderRadius: Radii.pill,
+    borderWidth: 1,
+    borderColor: 'rgba(255,255,255,0.08)',
     paddingLeft: 3,
-    paddingRight: 10,
+    paddingRight: 11,
     paddingVertical: 3,
-    maxWidth: 180,
+    maxWidth: 170,
+  },
+  profilePillHover: {
+    backgroundColor: '#252530',
   },
   profileName: {
-    fontFamily: FontFamily.bold,
+    fontFamily: FontFamily.semiBold,
     fontSize: 12.5,
     color: Palette.white,
   },

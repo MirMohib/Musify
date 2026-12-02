@@ -1,8 +1,10 @@
-import React from 'react';
+import { Ionicons } from '@expo/vector-icons';
+import React, { useState } from 'react';
 import { Pressable, StyleSheet, Text, View } from 'react-native';
 
 import { TrackArtwork } from '@/components/TrackArtwork';
-import { FontFamily, Spacing } from '@/constants/theme';
+import { FontFamily, Palette, Radii, Spacing } from '@/constants/theme';
+import { useIsDesktop } from '@/hooks/useIsDesktop';
 import { useAppTheme } from '@/store/useSettingsStore';
 
 interface PlaylistCardProps {
@@ -29,31 +31,49 @@ export const PlaylistCard = React.memo(function PlaylistCard({
   onPress,
 }: PlaylistCardProps) {
   const theme = useAppTheme();
+  const { isDesktop } = useIsDesktop();
+  const [hovered, setHovered] = useState(false);
+
+  const cardWidth = isDesktop ? size + 20 : size;
 
   return (
     <Pressable
       onPress={onPress}
+      onHoverIn={() => setHovered(true)}
+      onHoverOut={() => setHovered(false)}
       style={({ pressed }) => [
         styles.container,
-        { width: size },
-        pressed && { opacity: 0.78 },
+        { width: cardWidth },
+        isDesktop && styles.desktopCard,
+        isDesktop && hovered && styles.desktopCardHover,
+        pressed && { opacity: 0.8 },
       ]}
     >
-      <TrackArtwork
-        artworkUrl={artworkUrl}
-        localArtworkUri={localArtworkUri}
-        artworkAsset={artworkAsset}
-        dominantColor={dominantColor}
-        size={size}
-        borderRadius={circular ? size / 2 : 6}
-        circular={circular}
-      />
+      <View style={styles.artworkBox}>
+        <TrackArtwork
+          artworkUrl={artworkUrl}
+          localArtworkUri={localArtworkUri}
+          artworkAsset={artworkAsset}
+          dominantColor={dominantColor}
+          size={size}
+          borderRadius={circular ? size / 2 : isDesktop ? 8 : 6}
+          circular={circular}
+        />
+
+        {isDesktop && hovered && (
+          <View style={[styles.hoverPlayBadge, circular && { bottom: 6, right: 6 }]}>
+            <Ionicons name="play" size={19} color="#08080C" style={{ marginLeft: 2 }} />
+          </View>
+        )}
+      </View>
+
       <View style={[styles.textWrap, circular && styles.centerText]}>
         <Text
           numberOfLines={subtitle ? 1 : 2}
           style={[
             styles.title,
             { color: theme.text },
+            isDesktop && { fontSize: 13.5 },
             circular && { textAlign: 'center' },
           ]}
         >
@@ -62,7 +82,11 @@ export const PlaylistCard = React.memo(function PlaylistCard({
         {subtitle ? (
           <Text
             numberOfLines={2}
-            style={[styles.subtitle, { color: theme.textSecondary }]}
+            style={[
+              styles.subtitle,
+              { color: theme.textSecondary },
+              circular && { textAlign: 'center' },
+            ]}
           >
             {subtitle}
           </Text>
@@ -75,6 +99,32 @@ export const PlaylistCard = React.memo(function PlaylistCard({
 const styles = StyleSheet.create({
   container: {
     marginRight: Spacing.md,
+  },
+  desktopCard: {
+    padding: 10,
+    borderRadius: Radii.lg,
+    backgroundColor: 'rgba(255,255,255,0.025)',
+    borderWidth: 1,
+    borderColor: 'rgba(255,255,255,0.04)',
+    marginRight: 12,
+  },
+  desktopCardHover: {
+    backgroundColor: 'rgba(255,255,255,0.085)',
+    borderColor: 'rgba(255,255,255,0.12)',
+  },
+  artworkBox: {
+    position: 'relative',
+  },
+  hoverPlayBadge: {
+    position: 'absolute',
+    bottom: 8,
+    right: 8,
+    width: 40,
+    height: 40,
+    borderRadius: 20,
+    backgroundColor: Palette.brandGreen,
+    alignItems: 'center',
+    justifyContent: 'center',
   },
   textWrap: {
     marginTop: Spacing.sm,

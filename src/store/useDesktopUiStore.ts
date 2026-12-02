@@ -1,30 +1,31 @@
 import { create } from 'zustand';
 
-export type DesktopRightTab = 'lyrics' | 'queue';
+export type DesktopRightTab = 'now-playing' | 'lyrics' | 'queue';
 
 interface DesktopUiState {
   rightPanelOpen: boolean;
   rightPanelTab: DesktopRightTab;
-  coverExpanded: boolean;
+  sidebarFilter: 'all' | 'playlists' | 'artists';
   createPlaylistOpen: boolean;
-  searchInputFocusedNonce: number;
+  commandPaletteOpen: boolean;
   volume: number;
 
   setRightPanelOpen: (open: boolean) => void;
   toggleRightPanel: (tab?: DesktopRightTab) => void;
   setRightPanelTab: (tab: DesktopRightTab) => void;
-  toggleCoverExpanded: () => void;
+  setSidebarFilter: (filter: 'all' | 'playlists' | 'artists') => void;
   setCreatePlaylistOpen: (open: boolean) => void;
-  requestSearchFocus: () => void;
+  setCommandPaletteOpen: (open: boolean) => void;
+  toggleCommandPalette: () => void;
   setDesktopVolume: (volume: number) => void;
 }
 
 export const useDesktopUiStore = create<DesktopUiState>((set) => ({
   rightPanelOpen: true,
-  rightPanelTab: 'lyrics',
-  coverExpanded: true,
+  rightPanelTab: 'now-playing',
+  sidebarFilter: 'all',
   createPlaylistOpen: false,
-  searchInputFocusedNonce: 0,
+  commandPaletteOpen: false,
   volume: 1,
 
   setRightPanelOpen: (open) => set({ rightPanelOpen: open }),
@@ -39,10 +40,11 @@ export const useDesktopUiStore = create<DesktopUiState>((set) => ({
       return { rightPanelOpen: !state.rightPanelOpen };
     }),
   setRightPanelTab: (tab) => set({ rightPanelTab: tab, rightPanelOpen: true }),
-  toggleCoverExpanded: () => set((state) => ({ coverExpanded: !state.coverExpanded })),
+  setSidebarFilter: (filter) => set({ sidebarFilter: filter }),
   setCreatePlaylistOpen: (open) => set({ createPlaylistOpen: open }),
-  requestSearchFocus: () =>
-    set((state) => ({ searchInputFocusedNonce: state.searchInputFocusedNonce + 1 })),
+  setCommandPaletteOpen: (open) => set({ commandPaletteOpen: open }),
+  toggleCommandPalette: () =>
+    set((state) => ({ commandPaletteOpen: !state.commandPaletteOpen })),
   setDesktopVolume: (volume) =>
     set({ volume: Math.max(0, Math.min(1, volume)) }),
 }));
