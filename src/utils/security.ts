@@ -137,7 +137,34 @@ export function sanitizeMediaUri(
     return trimmed;
   }
 
-  return sanitizeHttpUrl(trimmed, { maxLength: maxLen });
+  const cleanHttp = sanitizeHttpUrl(trimmed, { maxLength: maxLen });
+  if (cleanHttp && options?.allowLocal) {
+    return normalizeDesktopLocalAudioUri(cleanHttp);
+  }
+  return cleanHttp;
+}
+
+/**
+ * Rewrites Electron's ephemeral localhost audio server port (`http://127.0.0.1:<oldPort>/__local_audio__`)
+ * to the active `window.location.origin` port so downloaded/imported Desktop audio works across app restarts.
+ */
+export function normalizeDesktopLocalAudioUri(uri: string): string {
+  if (
+    typeof window === 'undefined' ||
+    !window.location?.origin?.startsWith('http://127.0.0.1:') ||
+    !uri.includes('/__local_audio__')
+  ) {
+    return uri;
+  }
+  try {
+    const parsed = new URL(uri);
+    if (parsed.hostname === '127.0.0.1' && parsed.pathname === '/__local_audio__') {
+      return `${window.location.origin}${parsed.pathname}${parsed.search}`;
+    }
+  } catch {
+    // Keep original URI if parsing fails
+  }
+  return uri;
 }
 
 /** Checks whether a value is a non-null plain object (not an Array). */

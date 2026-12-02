@@ -17,6 +17,7 @@ class WebAudioBackend implements AudioBackend {
   private desiredVolume = 1;
   private desiredRate = 1;
   private pendingSeekSec: number | null = null;
+  private isLoadingSource = false;
   private initialized = false;
 
   async initialize(): Promise<void> {
@@ -105,6 +106,9 @@ class WebAudioBackend implements AudioBackend {
       this.emitStatus({ isPlaying: false, didJustFinish });
     });
     el.addEventListener('error', () => {
+      if (!el.getAttribute('src') || this.isLoadingSource) {
+        return;
+      }
       this.emitStatus({
         isLoaded: false,
         isPlaying: false,
@@ -122,6 +126,7 @@ class WebAudioBackend implements AudioBackend {
     this.currentTrackId = track.id;
     this.lastFinishTrackId = null;
     this.pendingSeekSec = null;
+    this.isLoadingSource = true;
 
     el.src = uri;
     el.load();
@@ -142,15 +147,29 @@ class WebAudioBackend implements AudioBackend {
       }
     }
 
-    await el.play();
-    this.emitStatus({ isLoaded: true, isPlaying: true });
+    try {
+      await el.play();
+      this.emitStatus({ isLoaded: true, isPlaying: true, error: null });
+    } catch (err) {
+      if (err instanceof Error && err.name === 'AbortError') {
+        return;
+      }
+      throw new Error('Failed to load audio stream.');
+    } finally {
+      this.isLoadingSource = false;
+    }
   }
 
   async play(): Promise<void> {
     if (!this.audio) return;
     this.lastFinishTrackId = null;
-    await this.audio.play();
-    this.emitStatus();
+    try {
+      await this.audio.play();
+      this.emitStatus({ error: null });
+    } catch (err) {
+      if (err instanceof Error && err.name === 'AbortError') return;
+      throw err;
+    }
   }
 
   async pause(): Promise<void> {

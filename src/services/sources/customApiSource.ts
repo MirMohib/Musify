@@ -36,6 +36,16 @@ function normalizeBaseUrl(raw?: string): string {
   return sanitizeCustomApiBaseUrl(raw ?? '') || '';
 }
 
+function resolveCustomHttpUrl(rawUrl?: string, cleanBase?: string): string | undefined {
+  if (!rawUrl) return undefined;
+  const direct = sanitizeHttpUrl(rawUrl);
+  if (direct) return direct;
+  if (cleanBase && rawUrl.startsWith('/')) {
+    return sanitizeHttpUrl(`${cleanBase}${rawUrl}`);
+  }
+  return undefined;
+}
+
 export function mapCustomTrack(
   item: CustomTrackDto,
   baseUrl: string,
@@ -43,9 +53,9 @@ export function mapCustomTrack(
 ): Track {
   const idStr = String(item.id);
   const cleanBase = normalizeBaseUrl(baseUrl);
-  const resolvedStream = sanitizeHttpUrl(
-    item.streamUrl || (cleanBase ? `${cleanBase}/stream/${encodeURIComponent(idStr)}` : undefined)
-  );
+  const resolvedStream =
+    resolveCustomHttpUrl(item.streamUrl, cleanBase) ||
+    (cleanBase ? sanitizeHttpUrl(`${cleanBase}/stream/${encodeURIComponent(idStr)}`) : undefined);
 
   const durationMs =
     typeof item.durationMs === 'number' && item.durationMs > 0
@@ -73,7 +83,7 @@ export function mapCustomTrack(
     albumId: `custom_album:${encodeURIComponent(albumName)}`,
     year: item.year,
     durationMs,
-    artworkUrl: sanitizeHttpUrl(item.artworkUrl || item.artwork || item.cover),
+    artworkUrl: resolveCustomHttpUrl(item.artworkUrl || item.artwork || item.cover, cleanBase),
     streamUrl: resolvedStream,
     isDownloadable,
     license: 'Custom Audio Endpoint',
@@ -150,10 +160,10 @@ export const customApiSourceProvider: MusicSourceProvider = {
 
   async getStreamUrl(track: Track, quality?: AudioQuality): Promise<string | null> {
     const baseUrl = normalizeBaseUrl(useSettingsStore.getState().settings.customApiUrl);
-    const rawUrl = sanitizeHttpUrl(
-      track.streamUrl ||
-        (baseUrl ? `${baseUrl}/stream/${encodeURIComponent(track.sourceTrackId)}` : null)
-    );
+    const rawUrl =
+      resolveCustomHttpUrl(track.streamUrl, baseUrl) ||
+      (baseUrl ? sanitizeHttpUrl(`${baseUrl}/stream/${encodeURIComponent(track.sourceTrackId)}`) : undefined) ||
+      null;
     if (!rawUrl) return null;
     if (!quality || (quality !== 'low' && quality !== 'normal')) return rawUrl;
 

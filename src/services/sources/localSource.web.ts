@@ -1,6 +1,7 @@
 import type { MusicSourceProvider } from '@/services/sources/types';
 import { getLocalTracks, upsertTrack } from '@/services/storage/database';
 import type { Track } from '@/types/music';
+import { normalizeDesktopLocalAudioUri } from '@/utils/security';
 
 export function parseFilenameMetadata(filename: string): {
   title: string;
@@ -178,7 +179,8 @@ export const localSourceProvider: MusicSourceProvider = {
   },
 
   async getStreamUrl(track: Track): Promise<string | null> {
-    return track.localUri ?? track.streamUrl ?? null;
+    const raw = track.localUri ?? track.streamUrl ?? null;
+    return raw ? normalizeDesktopLocalAudioUri(raw) : null;
   },
 
   isDownloadable(): boolean {

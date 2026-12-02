@@ -196,6 +196,37 @@ export const usePlayerStore = create<PlayerState>((set, get) => ({
       set({ isPlaying: true, isBuffering: false, loadedTrackId: track.id });
     } catch (err) {
       if (requestSeq !== playRequestSeq) return;
+      if (err instanceof Error && err.name === 'AbortError') return;
+
+      // Retry once with a freshly resolved stream URL if cached stream URL failed
+      try {
+        const settings = useSettingsStore.getState().settings;
+        if (!settings.offlineOnly && track.sourceId !== 'local') {
+          const downloadRec = useDownloadStore.getState().downloads[track.id];
+          const freshUri = await resolvePlayableUri(
+            { ...track, streamUrl: undefined },
+            settings,
+            downloadRec
+          );
+          if (requestSeq !== playRequestSeq) return;
+          if (freshUri && freshUri !== track.streamUrl) {
+            await audioService.loadAndPlay(freshUri, track);
+            if (requestSeq !== playRequestSeq) return;
+            useLibraryStore.getState().recordPlayed(track).catch(() => {});
+            set({
+              isPlaying: true,
+              isBuffering: false,
+              loadedTrackId: track.id,
+              playbackError: null,
+            });
+            return;
+          }
+        }
+      } catch {
+        // Fall through to report initial or retry failure cleanly
+      }
+
+      if (requestSeq !== playRequestSeq) return;
       set({
         isPlaying: false,
         isBuffering: false,

@@ -70,7 +70,10 @@ export async function resolvePlayableUri(
   const effectiveQuality = settings.dataSaver ? 'low' : settings.audioQuality;
   const provider = getProvider(track.sourceId);
 
-  if (provider && (track.sourceId === 'custom' || track.sourceId === 'jamendo')) {
+  if (
+    provider &&
+    (track.sourceId === 'custom' || track.sourceId === 'jamendo' || track.sourceId === 'audius')
+  ) {
     const qualityAware = sanitizeHttpUrl(await provider.getStreamUrl(track, effectiveQuality));
     if (qualityAware) return qualityAware;
   }

@@ -1,7 +1,7 @@
 import * as MediaLibrary from 'expo-media-library';
 
 import { archiveSourceProvider, mapArchiveDoc } from '@/services/sources/archiveSource';
-import { mapAudiusTrack } from '@/services/sources/audiusSource';
+import { audiusSourceProvider, buildAudiusMirrorCandidates, mapAudiusTrack } from '@/services/sources/audiusSource';
 import { customApiSourceProvider, mapCustomTrack } from '@/services/sources/customApiSource';
 import { hearthisSourceProvider, mapHearThisTrack } from '@/services/sources/hearthisSource';
 import { jamendoSourceProvider } from '@/services/sources/jamendoSource';
@@ -60,6 +60,58 @@ describe('music source mappers & local scanner', () => {
       expect(track.artworkUrl).toBeUndefined();
       expect(track.durationMs).toBe(0);
       expect(track.isDownloadable).toBe(false);
+    });
+
+    it('uses signed direct stream.url and fails over to working Audius content mirror when primary 404s', async () => {
+      const signedPrimary =
+        'https://dead-node.example.com/tracks/cidstream/cid123?signature=sig_ok';
+      const track = mapAudiusTrack(
+        {
+          id: 'QV1m13',
+          title: 'AIRBUS RIDDIM',
+          duration: 125,
+          stream: {
+            url: signedPrimary,
+            mirrors: ['https://v.monophonic.digital', 'https://val015.open-audio-validator.com'],
+          },
+        },
+        'https://api.audius.co'
+      );
+
+      expect(track.streamUrl).toBe(signedPrimary);
+      expect(
+        buildAudiusMirrorCandidates(signedPrimary, ['https://v.monophonic.digital'])
+      ).toEqual([
+        signedPrimary,
+        'https://v.monophonic.digital/tracks/cidstream/cid123?signature=sig_ok',
+      ]);
+
+      const fetchSpy = jest.spyOn(global, 'fetch').mockImplementation(async (input) => {
+        const url = String(input);
+        if (url.startsWith('https://dead-node.example.com')) {
+          return {
+            ok: false,
+            status: 404,
+            headers: { get: () => 'application/json' },
+            body: { cancel: jest.fn() },
+          } as unknown as Response;
+        }
+        return {
+          ok: true,
+          status: 206,
+          headers: { get: () => 'audio/mpeg' },
+          body: { cancel: jest.fn() },
+        } as unknown as Response;
+      });
+
+      try {
+        const resolved = await audiusSourceProvider.getStreamUrl(track);
+        expect(resolved).toBe(
+          'https://v.monophonic.digital/tracks/cidstream/cid123?signature=sig_ok'
+        );
+      } finally {
+        fetchSpy.mockRestore();
+      }
     });
   });
 
