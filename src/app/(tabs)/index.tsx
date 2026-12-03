@@ -713,7 +713,8 @@ export default function HomeScreen() {
                               flexShrink: 1,
                             },
                           ]}
-                          numberOfLines={2}
+                          numberOfLines={1}
+                          ellipsizeMode="tail"
                         >
                           {tile.title}
                         </Text>
@@ -941,12 +942,14 @@ const styles = StyleSheet.create({
   },
   quickTitleWrap: {
     flex: 1,
+    minWidth: 0,
     paddingHorizontal: 10,
     justifyContent: 'center',
   },
   quickTitleRow: {
     flexDirection: 'row',
     alignItems: 'center',
+    minWidth: 0,
     gap: 5,
   },
   quickTitle: {

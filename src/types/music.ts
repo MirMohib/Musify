@@ -106,11 +106,19 @@ export interface DownloadRecord {
   updatedAt: number;
 }
 
+export interface AvatarCropConfig {
+  zoom: number;
+  offsetXRatio: number;
+  offsetYRatio: number;
+  aspect?: number;
+}
+
 export interface UserProfile {
   name: string;
   email: string;
   gender?: string;
   avatarUri?: string;
+  avatarCrop?: AvatarCropConfig;
   avatarAsset?: number;
   playlistsCount: number;
   followersCount: number;

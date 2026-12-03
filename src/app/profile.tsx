@@ -14,12 +14,13 @@ import {
 } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
+import { AvatarCropModal, type AvatarCropResult } from '@/components/AvatarCropModal';
 import { DockedMiniPlayerFooter } from '@/components/DockedMiniPlayerFooter';
 import { PlaylistCard } from '@/components/PlaylistCard';
 import { pickProfileAvatarUri, ProfileAvatar } from '@/components/ProfileAvatar';
 import { TrackArtwork } from '@/components/TrackArtwork';
 import { DesktopTrackTable } from '@/components/desktop/DesktopTrackTable';
-import { FontFamily, Palette, Radii, Shadows, Spacing } from '@/constants/theme';
+import { FontFamily, Palette, Radii, Spacing } from '@/constants/theme';
 import { useIsDesktop } from '@/hooks/useIsDesktop';
 import { isMeaningfulArtistName } from '@/services/recommendations/listeningRecommendations';
 import {
@@ -29,7 +30,7 @@ import {
 import { useAuthStore } from '@/store/useAuthStore';
 import { useLibraryStore } from '@/store/useLibraryStore';
 import { useAppTheme, useSettingsStore } from '@/store/useSettingsStore';
-import type { Track } from '@/types/music';
+import type { AvatarCropConfig, Track } from '@/types/music';
 import { hexWithAlpha } from '@/utils/format';
 
 export default function ProfileScreen() {
@@ -56,6 +57,10 @@ export default function ProfileScreen() {
   const [editing, setEditing] = useState(false);
   const [draftName, setDraftName] = useState(profile.name);
   const [busyBackup, setBusyBackup] = useState(false);
+  const [cropCandidateUri, setCropCandidateUri] = useState<string | null>(null);
+  const [cropInitialConfig, setCropInitialConfig] = useState<AvatarCropConfig | undefined>(
+    undefined
+  );
 
   const topTracks = useMemo<Track[]>(() => {
     const recent = recentlyPlayedIds
@@ -113,8 +118,26 @@ export default function ProfileScreen() {
   const handlePickPhoto = async () => {
     const uri = await pickProfileAvatarUri();
     if (uri) {
-      await updateProfile({ avatarUri: uri });
+      setEditing(false);
+      setCropInitialConfig(undefined);
+      setCropCandidateUri(uri);
     }
+  };
+
+  const handleAdjustCurrentPhoto = () => {
+    if (!profile.avatarUri) return;
+    setEditing(false);
+    setCropInitialConfig(profile.avatarCrop);
+    setCropCandidateUri(profile.avatarUri);
+  };
+
+  const handleApplyCroppedAvatar = async (result: AvatarCropResult) => {
+    await updateProfile({
+      avatarUri: result.uri,
+      avatarCrop: result.crop,
+    });
+    setCropCandidateUri(null);
+    setCropInitialConfig(undefined);
   };
 
   const handleExportBackup = async () => {
@@ -185,16 +208,24 @@ export default function ProfileScreen() {
               },
             ]}
           />
-          <Pressable onPress={handlePickPhoto} style={styles.removePhotoRow}>
+          <Pressable onPress={() => void handlePickPhoto()} style={styles.removePhotoRow}>
             <Ionicons name="camera-outline" size={16} color="#B3B3B3" />
             <Text style={[styles.removePhotoText, { color: Palette.white }]}>
               Choose profile photo
             </Text>
           </Pressable>
           {Boolean(profile.avatarUri) && (
+            <Pressable onPress={handleAdjustCurrentPhoto} style={styles.removePhotoRow}>
+              <Ionicons name="crop-outline" size={16} color={Palette.brandGreen} />
+              <Text style={[styles.removePhotoText, { color: Palette.brandGreen }]}>
+                Adjust / crop current photo
+              </Text>
+            </Pressable>
+          )}
+          {Boolean(profile.avatarUri) && (
             <Pressable
               onPress={async () => {
-                await updateProfile({ avatarUri: undefined });
+                await updateProfile({ avatarUri: undefined, avatarCrop: undefined });
                 setEditing(false);
               }}
               style={styles.removePhotoRow}
@@ -229,7 +260,21 @@ export default function ProfileScreen() {
     </Modal>
   );
 
-  // Minimal Spotify Desktop Profile View (Screenshot 7)
+  const cropModal = (
+    <AvatarCropModal
+      visible={Boolean(cropCandidateUri)}
+      imageUri={cropCandidateUri}
+      initialCrop={cropInitialConfig}
+      onCancel={() => {
+        setCropCandidateUri(null);
+        setCropInitialConfig(undefined);
+      }}
+      onChooseDifferent={() => void handlePickPhoto()}
+      onApply={handleApplyCroppedAvatar}
+    />
+  );
+
+  // Minimal Spotify Desktop Profile View
   if (isDesktop) {
     return (
       <View style={[styles.root, { backgroundColor: '#121212' }]}>
@@ -244,10 +289,12 @@ export default function ProfileScreen() {
             style={styles.desktopHero}
           >
             <View style={styles.desktopHeroRow}>
-              <View style={Shadows.artwork}>
+              {/* Pure Circular Avatar Container (no rectangular box shadow artifact) */}
+              <View style={styles.desktopCircularAvatarWrap}>
                 <ProfileAvatar
                   size={192}
-                  onPress={handlePickPhoto}
+                  onPress={() => void handlePickPhoto()}
+                  showEditOverlayOnHover
                   accessibilityLabel="Change profile photo"
                 />
               </View>
@@ -275,7 +322,7 @@ export default function ProfileScreen() {
             </View>
           </LinearGradient>
 
-          {/* Minimal Action Icons Row (Gear + Three Dots — Screenshot 7) */}
+          {/* Minimal Action Icons Row (Gear + Three Dots) */}
           <View style={styles.desktopActionStrip}>
             <Pressable
               onPress={() => router.push('/settings')}
@@ -307,6 +354,20 @@ export default function ProfileScreen() {
                 />
               )}
             </Pressable>
+
+            {Boolean(profile.avatarUri) && (
+              <Pressable
+                onPress={handleAdjustCurrentPhoto}
+                style={({ hovered }: { hovered?: boolean }) => [
+                  styles.desktopAdjustBtn,
+                  hovered && { borderColor: Palette.white },
+                ]}
+                accessibilityLabel="Adjust profile photo"
+              >
+                <Ionicons name="crop-outline" size={14} color={Palette.white} />
+                <Text style={styles.desktopAdjustBtnText}>Adjust photo</Text>
+              </Pressable>
+            )}
           </View>
 
           {/* Top Artists This Month */}
@@ -403,7 +464,7 @@ export default function ProfileScreen() {
                   ? isSyncing
                     ? 'Syncing library...'
                     : lastSyncedAt
-                      ? `Synced · Portable JSON backups also supported`
+                      ? 'Synced · Portable JSON backups also supported'
                       : 'Cloud sync enabled'
                   : 'Sign in to sync across devices or export a portable JSON backup.'}
               </Text>
@@ -460,6 +521,7 @@ export default function ProfileScreen() {
         </ScrollView>
 
         {editModal}
+        {cropModal}
       </View>
     );
   }
@@ -478,7 +540,11 @@ export default function ProfileScreen() {
             <Pressable onPress={() => router.back()} hitSlop={10} accessibilityLabel="Go back">
               <Ionicons name="chevron-back" size={24} color={theme.text} />
             </Pressable>
-            <Pressable onPress={() => router.push('/settings')} hitSlop={10} accessibilityLabel="Open settings">
+            <Pressable
+              onPress={() => router.push('/settings')}
+              hitSlop={10}
+              accessibilityLabel="Open settings"
+            >
               <Ionicons name="settings-outline" size={22} color={theme.text} />
             </Pressable>
           </View>
@@ -486,7 +552,7 @@ export default function ProfileScreen() {
           <View style={styles.centerBlock}>
             <ProfileAvatar
               size={116}
-              onPress={handlePickPhoto}
+              onPress={() => void handlePickPhoto()}
               accessibilityLabel="Change profile photo"
             />
             <Text style={[styles.userName, { color: theme.text }]}>{profile.name}</Text>
@@ -508,11 +574,19 @@ export default function ProfileScreen() {
                 <Text style={[styles.editPillText, { color: theme.text }]}>Edit Profile</Text>
               </Pressable>
               <Pressable
-                onPress={handlePickPhoto}
+                onPress={() => void handlePickPhoto()}
                 style={[styles.editPill, { borderColor: hexWithAlpha(theme.text, 0.35) }]}
               >
                 <Text style={[styles.editPillText, { color: theme.text }]}>Change Photo</Text>
               </Pressable>
+              {Boolean(profile.avatarUri) && (
+                <Pressable
+                  onPress={handleAdjustCurrentPhoto}
+                  style={[styles.editPill, { borderColor: hexWithAlpha(theme.text, 0.35) }]}
+                >
+                  <Text style={[styles.editPillText, { color: theme.text }]}>Crop</Text>
+                </Pressable>
+              )}
             </View>
           </View>
 
@@ -526,8 +600,12 @@ export default function ProfileScreen() {
               <Text style={[styles.statLabel, { color: theme.textSecondary }]}>LIKED SONGS</Text>
             </View>
             <View style={styles.statCol}>
-              <Text style={[styles.statValue, { color: theme.text }]}>{recentlyPlayedIds.length}</Text>
-              <Text style={[styles.statLabel, { color: theme.textSecondary }]}>RECENTLY PLAYED</Text>
+              <Text style={[styles.statValue, { color: theme.text }]}>
+                {recentlyPlayedIds.length}
+              </Text>
+              <Text style={[styles.statLabel, { color: theme.textSecondary }]}>
+                RECENTLY PLAYED
+              </Text>
             </View>
           </View>
         </LinearGradient>
@@ -689,10 +767,7 @@ export default function ProfileScreen() {
           })
         )}
 
-        <Pressable
-          onPress={() => router.push('/(tabs)/library')}
-          style={styles.seeAllRow}
-        >
+        <Pressable onPress={() => router.push('/(tabs)/library')} style={styles.seeAllRow}>
           <Text style={[styles.seeAllText, { color: theme.text }]}>Go to Your Library</Text>
           <Ionicons name="chevron-forward" size={18} color={theme.textSecondary} />
         </Pressable>
@@ -701,6 +776,7 @@ export default function ProfileScreen() {
       <DockedMiniPlayerFooter />
 
       {editModal}
+      {cropModal}
     </View>
   );
 }
@@ -708,7 +784,7 @@ export default function ProfileScreen() {
 const styles = StyleSheet.create({
   root: { flex: 1 },
 
-  /* Minimal Desktop Profile Styles (Screenshot 7) */
+  /* Minimal Desktop Profile Styles */
   desktopHero: {
     paddingHorizontal: 24,
     paddingTop: 32,
@@ -718,6 +794,13 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'flex-end',
     gap: 24,
+  },
+  desktopCircularAvatarWrap: {
+    width: 192,
+    height: 192,
+    borderRadius: 96,
+    overflow: 'hidden',
+    flexShrink: 0,
   },
   desktopMetaCol: {
     flex: 1,
@@ -746,9 +829,24 @@ const styles = StyleSheet.create({
   desktopActionStrip: {
     flexDirection: 'row',
     alignItems: 'center',
-    gap: 22,
+    gap: 20,
     paddingHorizontal: 24,
     paddingVertical: 20,
+  },
+  desktopAdjustBtn: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 6,
+    height: 30,
+    paddingHorizontal: 13,
+    borderRadius: Radii.full,
+    borderWidth: 1,
+    borderColor: 'rgba(255,255,255,0.28)',
+  },
+  desktopAdjustBtnText: {
+    fontFamily: FontFamily.semiBold,
+    fontSize: 12.5,
+    color: Palette.white,
   },
   desktopSection: {
     marginBottom: 28,

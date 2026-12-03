@@ -38,7 +38,7 @@ jest.mock('expo-router', () => ({
     push: jest.fn(),
     replace: jest.fn(),
     back: jest.fn(),
-    canGoBack: () => false,
+    canGoBack: () => true,
   }),
   usePathname: () => '/',
 }));
@@ -67,6 +67,7 @@ const SAMPLE_TRACK: Track = {
   sourceTrackId: 'sample-1',
   title: 'Solar Echoes',
   artist: 'Stellardrone',
+  album: 'Light Years',
   durationMs: 185000,
   isDownloadable: true,
 };
@@ -85,6 +86,14 @@ describe('UI components', () => {
       positionMs: 30000,
       durationMs: 185000,
       activeDeviceName: 'This Phone',
+    });
+    useDesktopUiStore.setState({
+      sidebarCollapsed: false,
+      compactLibrary: false,
+      sidebarFilter: 'all',
+      rightPanelOpen: true,
+      rightPanelTab: 'now-playing',
+      desktopSearchQuery: '',
     });
   });
 
@@ -302,55 +311,56 @@ describe('UI components', () => {
     expect(toJSON()).toBeTruthy();
   });
 
-  it('renders minimal DesktopTopBar, collapsible DesktopSidebar rail, DesktopRightPanel, and DesktopTrackTable', async () => {
-    useDesktopUiStore.setState({
-      sidebarCollapsed: false,
-      rightPanelOpen: true,
-      rightPanelTab: 'now-playing',
-      desktopSearchQuery: '',
-    });
-
-    const topBar = await render(<DesktopTopBar />);
-    const searchInput = topBar.getByPlaceholderText('What do you want to play?');
+  it('renders minimal DesktopTopBar search pill and toggles DesktopSidebar between Your Library and icon rail', async () => {
+    const { getByPlaceholderText, getByLabelText } = await render(<DesktopTopBar />);
+    const searchInput = getByPlaceholderText('What do you want to play?');
     expect(searchInput).toBeTruthy();
+    expect(getByLabelText('Home')).toBeTruthy();
+
     await fireEvent.changeText(searchInput, 'Kaavish');
     expect(useDesktopUiStore.getState().desktopSearchQuery).toBe('Kaavish');
 
     const sidebar = await render(<DesktopSidebar />);
     expect(sidebar.getByText('Your Library')).toBeTruthy();
+
     await fireEvent.press(sidebar.getByLabelText('Collapse Your Library'));
     expect(useDesktopUiStore.getState().sidebarCollapsed).toBe(true);
+
     await sidebar.rerender(<DesktopSidebar />);
     expect(sidebar.queryByText('Your Library')).toBeNull();
     expect(sidebar.getByLabelText('Expand Your Library')).toBeTruthy();
+  });
 
-    const rightPanel = await render(
-      <SafeAreaProvider initialMetrics={TEST_METRICS}>
-        <DesktopRightPanel />
-      </SafeAreaProvider>
-    );
-    expect(rightPanel.getByText('Solar Echoes')).toBeTruthy();
-    await fireEvent.press(rightPanel.getByLabelText('Hide Now Playing view'));
-    expect(useDesktopUiStore.getState().rightPanelOpen).toBe(false);
-    await rightPanel.rerender(
-      <SafeAreaProvider initialMetrics={TEST_METRICS}>
-        <DesktopRightPanel />
-      </SafeAreaProvider>
-    );
-    expect(rightPanel.getByLabelText('Show Now Playing panel')).toBeTruthy();
-
+  it('renders DesktopTrackTable and DesktopRightPanel collapse handle cleanly', async () => {
     const onPlayTrack = jest.fn();
+    const otherTrack: Track = {
+      ...SAMPLE_TRACK,
+      id: 'archive:sample-2',
+      title: 'Ishq Hularey',
+      artist: 'Zain Zohaib',
+      album: 'Ishq Hularey Single',
+    };
+
     const table = await render(
       <DesktopTrackTable
-        tracks={[
-          { ...SAMPLE_TRACK, id: 'archive:row-1', title: 'Tairay Naam', artist: 'Kaavish' },
-        ]}
+        tracks={[SAMPLE_TRACK, otherTrack]}
         contextTitle="Liked Songs"
         onPlayTrack={onPlayTrack}
       />
     );
-    expect(table.getByText('Tairay Naam')).toBeTruthy();
-    await fireEvent.press(table.getByLabelText('Play Tairay Naam by Kaavish'));
-    expect(onPlayTrack).toHaveBeenCalledTimes(1);
+    expect(table.getByText('#')).toBeTruthy();
+    expect(table.getByText('Title')).toBeTruthy();
+    expect(table.getByText('Album')).toBeTruthy();
+    expect(table.getByText('Ishq Hularey')).toBeTruthy();
+
+    await fireEvent.press(table.getByLabelText('Play Ishq Hularey by Zain Zohaib'));
+    expect(onPlayTrack).toHaveBeenCalledWith(otherTrack, 1);
+
+    const panel = await render(<DesktopRightPanel />);
+    await fireEvent.press(panel.getByLabelText('Hide Now Playing view'));
+    expect(useDesktopUiStore.getState().rightPanelOpen).toBe(false);
+
+    await panel.rerender(<DesktopRightPanel />);
+    expect(panel.getByLabelText('Show Now Playing panel')).toBeTruthy();
   });
 });

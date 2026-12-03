@@ -69,7 +69,8 @@ export const PlaylistCard = React.memo(function PlaylistCard({
 
       <View style={[styles.textWrap, circular && styles.centerText]}>
         <Text
-          numberOfLines={2}
+          numberOfLines={1}
+          ellipsizeMode="tail"
           style={[
             styles.title,
             { color: isDesktop ? Palette.white : theme.text },
@@ -81,7 +82,8 @@ export const PlaylistCard = React.memo(function PlaylistCard({
         </Text>
         {subtitle ? (
           <Text
-            numberOfLines={2}
+            numberOfLines={1}
+            ellipsizeMode="tail"
             style={[
               styles.subtitle,
               { color: isDesktop ? '#B3B3B3' : theme.textSecondary },

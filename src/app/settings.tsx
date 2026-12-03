@@ -1,6 +1,6 @@
 import { Ionicons } from '@expo/vector-icons';
 import { useRouter } from 'expo-router';
-import React, { useState } from 'react';
+import React, { useRef, useState } from 'react';
 import {
   Alert,
   Modal,
@@ -10,6 +10,7 @@ import {
   Switch,
   Text,
   TextInput,
+  useWindowDimensions,
   View,
 } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
@@ -33,19 +34,59 @@ import type { AudioQuality, ThemeMode } from '@/types/music';
 import { formatBytes } from '@/utils/format';
 import { sanitizeCustomApiBaseUrl } from '@/utils/security';
 
-const QUALITIES: AudioQuality[] = ['low', 'normal', 'high', 'lossless'];
+interface SelectOptionItem {
+  value: string;
+  label: string;
+}
+
 const QUALITY_LABELS: Record<AudioQuality, string> = {
   low: 'Low',
   normal: 'Automatic',
   high: 'High',
   lossless: 'Very high',
 };
+
+const QUALITY_OPTIONS: SelectOptionItem[] = [
+  { value: 'normal', label: 'Automatic' },
+  { value: 'low', label: 'Low' },
+  { value: 'high', label: 'High' },
+  { value: 'lossless', label: 'Very high' },
+];
+
 const THEMES: { id: ThemeMode; label: string }[] = [
   { id: 'dark', label: 'Dark' },
   { id: 'amoled', label: 'AMOLED Black' },
   { id: 'light', label: 'Light' },
 ];
-const STORAGE_LIMITS_MB = [512, 1024, 2048, 5120];
+
+const THEME_OPTIONS: SelectOptionItem[] = THEMES.map((t) => ({
+  value: t.id,
+  label: t.label,
+}));
+
+const STORAGE_LIMIT_OPTIONS: SelectOptionItem[] = [
+  { value: '512', label: '512 MB' },
+  { value: '1024', label: '1 GB (1024 MB)' },
+  { value: '2048', label: '2 GB (2048 MB)' },
+  { value: '5120', label: '5 GB (5120 MB)' },
+];
+
+const DOWNLOAD_LOCATION_OPTIONS: SelectOptionItem[] = [
+  { value: 'documents', label: 'App Documents (Persistent)' },
+  { value: 'cache', label: 'App Cache' },
+];
+
+interface ActiveDropdownState {
+  key: string;
+  title: string;
+  x: number;
+  y: number;
+  width: number;
+  height: number;
+  selectedValue: string;
+  options: SelectOptionItem[];
+  onSelect: (value: string) => void;
+}
 
 function DesktopPillToggle({
   value,
@@ -77,11 +118,62 @@ function DesktopPillToggle({
   );
 }
 
+function DesktopSelectTrigger({
+  rowKey,
+  label,
+  selectLabel,
+  isOpen,
+  onTrigger,
+}: {
+  rowKey: string;
+  label: string;
+  selectLabel: string;
+  isOpen: boolean;
+  onTrigger: (rect: { x: number; y: number; width: number; height: number }) => void;
+}) {
+  const boxRef = useRef<React.ComponentRef<typeof View> | null>(null);
+
+  const handlePress = () => {
+    const node = boxRef.current;
+    if (node && typeof node.measureInWindow === 'function') {
+      node.measureInWindow((x, y, width, height) => {
+        onTrigger({ x, y, width, height });
+      });
+    } else {
+      onTrigger({ x: 0, y: 0, width: 0, height: 0 });
+    }
+  };
+
+  return (
+    <View ref={boxRef} collapsable={false}>
+      <Pressable
+        key={rowKey}
+        onPress={handlePress}
+        accessibilityRole="button"
+        accessibilityLabel={`${label}: ${selectLabel}`}
+        style={({ hovered }: { hovered?: boolean }) => [
+          styles.desktopSelectBox,
+          hovered && { backgroundColor: '#3E3E3E' },
+          isOpen && styles.desktopSelectBoxOpen,
+        ]}
+      >
+        <Text style={styles.desktopSelectText}>{selectLabel}</Text>
+        <Ionicons
+          name={isOpen ? 'chevron-up' : 'chevron-down'}
+          size={15}
+          color={isOpen ? Palette.white : '#B3B3B3'}
+        />
+      </Pressable>
+    </View>
+  );
+}
+
 export default function SettingsScreen() {
   const router = useRouter();
   const insets = useSafeAreaInsets();
   const theme = useAppTheme();
   const { isDesktop } = useIsDesktop();
+  const { width: windowWidth, height: windowHeight } = useWindowDimensions();
 
   const settings = useSettingsStore((s) => s.settings);
   const profile = useSettingsStore((s) => s.profile);
@@ -106,6 +198,7 @@ export default function SettingsScreen() {
   const [customAllowDlDraft, setCustomAllowDlDraft] = useState(settings.customApiDownloadable);
   const [searchOpen, setSearchOpen] = useState(false);
   const [searchQuery, setSearchQuery] = useState('');
+  const [activeDropdown, setActiveDropdown] = useState<ActiveDropdownState | null>(null);
 
   const openCustomServerModal = () => {
     setCustomUrlDraft(settings.customApiUrl);
@@ -141,26 +234,12 @@ export default function SettingsScreen() {
     }
   };
 
-  const cycleQuality = (kind: 'audioQuality' | 'downloadQuality') => {
-    const current = settings[kind];
-    const next = QUALITIES[(QUALITIES.indexOf(current) + 1) % QUALITIES.length];
-    void updateSettings({ [kind]: next });
-  };
-
-  const cycleTheme = () => {
-    const idx = THEMES.findIndex((t) => t.id === settings.themeMode);
-    const next = THEMES[(idx + 1) % THEMES.length];
-    void updateSettings({ themeMode: next.id });
-  };
-
-  const cycleStorageLimit = () => {
-    const idx = STORAGE_LIMITS_MB.indexOf(settings.maxDownloadStorageMb);
-    const next = STORAGE_LIMITS_MB[(idx + 1) % STORAGE_LIMITS_MB.length];
-    void updateSettings({ maxDownloadStorageMb: next });
-  };
-
   const currentThemeLabel =
     THEMES.find((t) => t.id === settings.themeMode)?.label ?? 'Dark';
+
+  const storageLimitLabel =
+    STORAGE_LIMIT_OPTIONS.find((o) => o.value === String(settings.maxDownloadStorageMb))
+      ?.label ?? `${settings.maxDownloadStorageMb} MB`;
 
   const appUpdatesSubtitle = (() => {
     if (updateStatus === 'checking') return 'Checking for updates...';
@@ -222,6 +301,161 @@ export default function SettingsScreen() {
     );
   };
 
+  const openMobileSelectModal = (
+    key: string,
+    title: string,
+    selectedValue: string,
+    options: SelectOptionItem[],
+    onSelect: (value: string) => void
+  ) => {
+    setActiveDropdown({
+      key,
+      title,
+      x: 0,
+      y: 0,
+      width: 0,
+      height: 0,
+      selectedValue,
+      options,
+      onSelect,
+    });
+  };
+
+  const dropdownOverlay = (
+    <Modal
+      visible={Boolean(activeDropdown)}
+      transparent
+      animationType="none"
+      onRequestClose={() => setActiveDropdown(null)}
+    >
+      {activeDropdown ? (
+        <View style={styles.dropdownPortalRoot}>
+          <Pressable
+            style={styles.dropdownBackdrop}
+            onPress={() => setActiveDropdown(null)}
+            accessibilityLabel="Close menu"
+          />
+
+          {activeDropdown.width > 0 && isDesktop ? (
+            (() => {
+              const menuWidth = Math.max(activeDropdown.width, 184);
+              const estHeight = activeDropdown.options.length * 40 + 8;
+              const openUpward =
+                activeDropdown.y + activeDropdown.height + estHeight + 16 > windowHeight;
+              const top = openUpward
+                ? Math.max(12, activeDropdown.y - estHeight - 4)
+                : activeDropdown.y + activeDropdown.height + 4;
+              const left = Math.max(
+                12,
+                Math.min(
+                  windowWidth - menuWidth - 12,
+                  activeDropdown.x + activeDropdown.width - menuWidth
+                )
+              );
+
+              return (
+                <View
+                  style={[
+                    styles.desktopDropdownMenu,
+                    {
+                      top,
+                      left,
+                      width: menuWidth,
+                    },
+                  ]}
+                >
+                  {activeDropdown.options.map((opt) => {
+                    const selected = opt.value === activeDropdown.selectedValue;
+                    return (
+                      <Pressable
+                        key={opt.value}
+                        onPress={() => {
+                          activeDropdown.onSelect(opt.value);
+                          setActiveDropdown(null);
+                        }}
+                        style={({ hovered }: { hovered?: boolean }) => [
+                          styles.desktopDropdownOption,
+                          hovered && styles.desktopDropdownOptionHover,
+                        ]}
+                      >
+                        <Text
+                          style={[
+                            styles.desktopDropdownOptionText,
+                            selected && styles.desktopDropdownOptionTextActive,
+                          ]}
+                        >
+                          {opt.label}
+                        </Text>
+                        {selected && (
+                          <Ionicons
+                            name="checkmark"
+                            size={16}
+                            color={Palette.brandGreen}
+                          />
+                        )}
+                      </Pressable>
+                    );
+                  })}
+                </View>
+              );
+            })()
+          ) : (
+            <View
+              style={[
+                styles.mobilePickerCard,
+                { backgroundColor: isDesktop ? '#282828' : theme.surfaceElevated },
+              ]}
+            >
+              <Text
+                style={[
+                  styles.mobilePickerTitle,
+                  { color: isDesktop ? Palette.white : theme.text },
+                ]}
+              >
+                {activeDropdown.title}
+              </Text>
+              {activeDropdown.options.map((opt) => {
+                const selected = opt.value === activeDropdown.selectedValue;
+                return (
+                  <Pressable
+                    key={opt.value}
+                    onPress={() => {
+                      activeDropdown.onSelect(opt.value);
+                      setActiveDropdown(null);
+                    }}
+                    style={({ pressed }) => [
+                      styles.mobilePickerOption,
+                      pressed && { opacity: 0.75 },
+                    ]}
+                  >
+                    <Text
+                      style={[
+                        styles.mobilePickerOptionText,
+                        {
+                          color: selected
+                            ? Palette.brandGreen
+                            : isDesktop
+                              ? Palette.white
+                              : theme.text,
+                          fontFamily: selected ? FontFamily.bold : FontFamily.medium,
+                        },
+                      ]}
+                    >
+                      {opt.label}
+                    </Text>
+                    {selected && (
+                      <Ionicons name="checkmark" size={18} color={Palette.brandGreen} />
+                    )}
+                  </Pressable>
+                );
+              })}
+            </View>
+          )}
+        </View>
+      ) : null}
+    </Modal>
+  );
+
   const customServerModal = (
     <Modal
       visible={customModalOpen}
@@ -230,7 +464,12 @@ export default function SettingsScreen() {
       onRequestClose={() => setCustomModalOpen(false)}
     >
       <View style={styles.modalBackdrop}>
-        <View style={[styles.modalCard, { backgroundColor: isDesktop ? '#282828' : theme.surfaceElevated }]}>
+        <View
+          style={[
+            styles.modalCard,
+            { backgroundColor: isDesktop ? '#282828' : theme.surfaceElevated },
+          ]}
+        >
           <Text style={[styles.modalTitle, { color: Palette.white }]}>
             Custom Audio Server
           </Text>
@@ -297,6 +536,9 @@ export default function SettingsScreen() {
     toggleValue?: boolean;
     onToggle?: (v: boolean) => void;
     selectLabel?: string;
+    selectedValue?: string;
+    options?: SelectOptionItem[];
+    onSelect?: (val: string) => void;
     buttonLabel?: string;
     externalIcon?: boolean;
     onPress?: () => void;
@@ -351,7 +593,8 @@ export default function SettingsScreen() {
         rows: [
           {
             key: 'autoplay',
-            label: "Enjoy nonstop listening. When your audio ends, we'll play you something similar",
+            label:
+              "Enjoy nonstop listening. When your audio ends, we'll play you something similar",
             kind: 'toggle',
             toggleValue: settings.autoplaySimilar,
             onToggle: (v) => void updateSettings({ autoplaySimilar: v }),
@@ -366,14 +609,18 @@ export default function SettingsScreen() {
             label: 'Streaming quality',
             kind: 'select',
             selectLabel: QUALITY_LABELS[settings.audioQuality],
-            onPress: () => cycleQuality('audioQuality'),
+            selectedValue: settings.audioQuality,
+            options: QUALITY_OPTIONS,
+            onSelect: (val) => void updateSettings({ audioQuality: val as AudioQuality }),
           },
           {
             key: 'download-quality',
             label: 'Download',
             kind: 'select',
             selectLabel: QUALITY_LABELS[settings.downloadQuality],
-            onPress: () => cycleQuality('downloadQuality'),
+            selectedValue: settings.downloadQuality,
+            options: QUALITY_OPTIONS,
+            onSelect: (val) => void updateSettings({ downloadQuality: val as AudioQuality }),
           },
           {
             key: 'data-saver',
@@ -456,8 +703,10 @@ export default function SettingsScreen() {
             key: 'storage-limit',
             label: `Download storage limit (${formatBytes(totalBytesUsed)} used)`,
             kind: 'select',
-            selectLabel: `${settings.maxDownloadStorageMb} MB`,
-            onPress: cycleStorageLimit,
+            selectLabel: storageLimitLabel,
+            selectedValue: String(settings.maxDownloadStorageMb),
+            options: STORAGE_LIMIT_OPTIONS,
+            onSelect: (val) => void updateSettings({ maxDownloadStorageMb: Number(val) }),
           },
         ],
       },
@@ -469,7 +718,9 @@ export default function SettingsScreen() {
             label: 'Choose theme',
             kind: 'select',
             selectLabel: currentThemeLabel,
-            onPress: cycleTheme,
+            selectedValue: settings.themeMode,
+            options: THEME_OPTIONS,
+            onSelect: (val) => void updateSettings({ themeMode: val as ThemeMode }),
           },
           {
             key: 'custom-api',
@@ -506,13 +757,16 @@ export default function SettingsScreen() {
       .filter((sec) => sec.rows.length > 0);
   })();
 
-  // Minimal Spotify Desktop Settings Layout (Screenshot 8)
+  // Minimal Spotify Desktop Settings Layout
   if (isDesktop) {
     return (
       <View style={[styles.root, { backgroundColor: '#121212' }]}>
         <ScrollView
           contentContainerStyle={styles.desktopScroll}
           showsVerticalScrollIndicator={false}
+          onScrollBeginDrag={() => {
+            if (activeDropdown) setActiveDropdown(null);
+          }}
         >
           <View style={styles.desktopContainer}>
             {/* Header: Settings + Search Icon */}
@@ -576,16 +830,30 @@ export default function SettingsScreen() {
                         label={row.label}
                       />
                     ) : row.kind === 'select' ? (
-                      <Pressable
-                        onPress={row.onPress}
-                        style={({ hovered }: { hovered?: boolean }) => [
-                          styles.desktopSelectBox,
-                          hovered && { backgroundColor: '#3E3E3E' },
-                        ]}
-                      >
-                        <Text style={styles.desktopSelectText}>{row.selectLabel}</Text>
-                        <Ionicons name="chevron-down" size={15} color="#B3B3B3" />
-                      </Pressable>
+                      <DesktopSelectTrigger
+                        rowKey={row.key}
+                        label={row.label}
+                        selectLabel={row.selectLabel ?? ''}
+                        isOpen={activeDropdown?.key === row.key}
+                        onTrigger={(rect) => {
+                          if (activeDropdown?.key === row.key) {
+                            setActiveDropdown(null);
+                            return;
+                          }
+                          if (!row.options || !row.onSelect) return;
+                          setActiveDropdown({
+                            key: row.key,
+                            title: row.label,
+                            x: rect.x,
+                            y: rect.y,
+                            width: rect.width,
+                            height: rect.height,
+                            selectedValue: row.selectedValue ?? '',
+                            options: row.options,
+                            onSelect: row.onSelect,
+                          });
+                        }}
+                      />
                     ) : (
                       <Pressable
                         onPress={row.onPress}
@@ -607,6 +875,7 @@ export default function SettingsScreen() {
           </View>
         </ScrollView>
 
+        {dropdownOverlay}
         {customServerModal}
       </View>
     );
@@ -635,7 +904,7 @@ export default function SettingsScreen() {
               value: isSyncing
                 ? 'Syncing your library with cloud...'
                 : lastSyncedAt
-                  ? `Synced · Tap to sync now`
+                  ? 'Synced · Tap to sync now'
                   : 'Connected · Tap to sync now',
               onPress: () => {
                 void syncNow();
@@ -678,8 +947,15 @@ export default function SettingsScreen() {
         {
           icon: 'musical-notes-outline',
           label: 'Audio Quality',
-          value: `Streaming: ${settings.audioQuality.toUpperCase()}`,
-          onPress: () => cycleQuality('audioQuality'),
+          value: `Streaming: ${QUALITY_LABELS[settings.audioQuality]}`,
+          onPress: () =>
+            openMobileSelectModal(
+              'mobile-audio-quality',
+              'Streaming Audio Quality',
+              settings.audioQuality,
+              QUALITY_OPTIONS,
+              (val) => void updateSettings({ audioQuality: val as AudioQuality })
+            ),
         },
         {
           icon: 'infinite',
@@ -728,8 +1004,15 @@ export default function SettingsScreen() {
         {
           icon: 'arrow-down-circle-outline',
           label: 'Download Quality',
-          value: settings.downloadQuality.toUpperCase(),
-          onPress: () => cycleQuality('downloadQuality'),
+          value: QUALITY_LABELS[settings.downloadQuality],
+          onPress: () =>
+            openMobileSelectModal(
+              'mobile-dl-quality',
+              'Download Quality',
+              settings.downloadQuality,
+              QUALITY_OPTIONS,
+              (val) => void updateSettings({ downloadQuality: val as AudioQuality })
+            ),
         },
         {
           icon: 'folder-outline',
@@ -742,16 +1025,29 @@ export default function SettingsScreen() {
           label: 'Download Location',
           value: settings.downloadLocation === 'documents' ? 'App Documents' : 'App Cache',
           onPress: () =>
-            updateSettings({
-              downloadLocation:
-                settings.downloadLocation === 'documents' ? 'cache' : 'documents',
-            }),
+            openMobileSelectModal(
+              'mobile-dl-location',
+              'Download Location',
+              settings.downloadLocation,
+              DOWNLOAD_LOCATION_OPTIONS,
+              (val) =>
+                void updateSettings({
+                  downloadLocation: val as 'documents' | 'cache',
+                })
+            ),
         },
         {
           icon: 'speedometer-outline',
           label: 'Max Download Storage Limit',
-          value: `${settings.maxDownloadStorageMb} MB (tap to change)`,
-          onPress: cycleStorageLimit,
+          value: storageLimitLabel,
+          onPress: () =>
+            openMobileSelectModal(
+              'mobile-storage-limit',
+              'Download Storage Limit',
+              String(settings.maxDownloadStorageMb),
+              STORAGE_LIMIT_OPTIONS,
+              (val) => void updateSettings({ maxDownloadStorageMb: Number(val) })
+            ),
         },
         {
           icon: 'cellular-outline',
@@ -770,7 +1066,14 @@ export default function SettingsScreen() {
           icon: 'color-palette-outline',
           label: 'Theme',
           value: currentThemeLabel,
-          onPress: cycleTheme,
+          onPress: () =>
+            openMobileSelectModal(
+              'mobile-theme',
+              'Choose Theme',
+              settings.themeMode,
+              THEME_OPTIONS,
+              (val) => void updateSettings({ themeMode: val as ThemeMode })
+            ),
         },
       ],
     },
@@ -920,6 +1223,7 @@ export default function SettingsScreen() {
 
       <DockedMiniPlayerFooter />
 
+      {dropdownOverlay}
       {customServerModal}
     </View>
   );
@@ -928,7 +1232,7 @@ export default function SettingsScreen() {
 const styles = StyleSheet.create({
   root: { flex: 1 },
 
-  /* Minimal Spotify Desktop Settings Styles (Screenshot 8) */
+  /* Minimal Spotify Desktop Settings Styles */
   desktopScroll: {
     paddingVertical: 32,
     paddingHorizontal: 32,
@@ -1022,15 +1326,21 @@ const styles = StyleSheet.create({
     backgroundColor: Palette.white,
   },
   desktopSelectBox: {
-    minWidth: 158,
+    minWidth: 168,
     height: 34,
     borderRadius: 4,
     backgroundColor: '#333333',
+    borderWidth: 1,
+    borderColor: 'transparent',
     paddingHorizontal: 12,
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'space-between',
     gap: 10,
+  },
+  desktopSelectBoxOpen: {
+    backgroundColor: '#3E3E3E',
+    borderColor: 'rgba(255,255,255,0.45)',
   },
   desktopSelectText: {
     fontFamily: FontFamily.medium,
@@ -1051,6 +1361,80 @@ const styles = StyleSheet.create({
     fontFamily: FontFamily.bold,
     fontSize: 13,
     color: Palette.white,
+  },
+
+  /* Dropdown Menu Portal Styles */
+  dropdownPortalRoot: {
+    flex: 1,
+    justifyContent: 'center',
+    alignItems: 'center',
+  },
+  dropdownBackdrop: {
+    ...StyleSheet.absoluteFill,
+  },
+  desktopDropdownMenu: {
+    position: 'absolute',
+    backgroundColor: '#282828',
+    borderRadius: 4,
+    padding: 4,
+    borderWidth: 1,
+    borderColor: 'rgba(255,255,255,0.08)',
+    shadowColor: '#000000',
+    shadowOffset: { width: 0, height: 12 },
+    shadowOpacity: 0.55,
+    shadowRadius: 24,
+    elevation: 18,
+  },
+  desktopDropdownOption: {
+    minHeight: 38,
+    paddingHorizontal: 12,
+    paddingVertical: 8,
+    borderRadius: 2,
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    gap: 10,
+  },
+  desktopDropdownOptionHover: {
+    backgroundColor: 'rgba(255,255,255,0.1)',
+  },
+  desktopDropdownOptionText: {
+    fontFamily: FontFamily.regular,
+    fontSize: 13.5,
+    color: '#EAEAEA',
+  },
+  desktopDropdownOptionTextActive: {
+    fontFamily: FontFamily.semiBold,
+    color: Palette.brandGreen,
+  },
+  mobilePickerCard: {
+    width: '86%',
+    maxWidth: 360,
+    borderRadius: 12,
+    paddingVertical: 14,
+    paddingHorizontal: 12,
+    shadowColor: '#000000',
+    shadowOffset: { width: 0, height: 10 },
+    shadowOpacity: 0.5,
+    shadowRadius: 20,
+    elevation: 16,
+  },
+  mobilePickerTitle: {
+    fontFamily: FontFamily.bold,
+    fontSize: 16,
+    paddingHorizontal: 10,
+    marginBottom: 8,
+  },
+  mobilePickerOption: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    paddingVertical: 12,
+    paddingHorizontal: 10,
+    borderRadius: 8,
+  },
+  mobilePickerOptionText: {
+    fontSize: 14.5,
   },
 
   /* Mobile Settings Styles */
