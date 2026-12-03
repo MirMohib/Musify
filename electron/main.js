@@ -212,6 +212,15 @@ function readActiveOtaState() {
       typeof parsed.activeDir === 'string' &&
       fs.existsSync(path.join(parsed.activeDir, 'index.html'))
     ) {
+      const embeddedMeta = readEmbeddedBuildMeta();
+      if (
+        embeddedMeta &&
+        embeddedMeta.createdAt &&
+        parsed.createdAt &&
+        Date.parse(embeddedMeta.createdAt) >= Date.parse(parsed.createdAt)
+      ) {
+        return null;
+      }
       return parsed;
     }
   } catch {

@@ -105,6 +105,11 @@ function packDesktopOta() {
   const manifestPath = path.join(OUT_DIR, 'desktop-ota-manifest.json');
   fs.writeFileSync(manifestPath, JSON.stringify(manifest, null, 2));
 
+  fs.writeFileSync(
+    path.join(DIST_DIR, 'ota-build-meta.json'),
+    JSON.stringify({ updateId, appVersion, createdAt }, null, 2)
+  );
+
   console.log(
     `Packed Desktop OTA: ${Object.keys(filesMap).length} files -> ${(gzipped.length / (1024 * 1024)).toFixed(2)} MB (id=${updateId.slice(0, 8)}, sha256=${sha256.slice(0, 12)})`
   );
