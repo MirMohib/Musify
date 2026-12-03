@@ -10,6 +10,17 @@ export interface ElectronDownloadResult {
   totalBytes: number;
 }
 
+export type ElectronMediaCommand = 'previous' | 'togglePlayPause' | 'next';
+
+export interface ElectronTaskbarMediaState {
+  hasTrack: boolean;
+  isPlaying: boolean;
+  canPrev: boolean;
+  canNext: boolean;
+  title?: string;
+  artist?: string;
+}
+
 export interface ElectronWindowBridge {
   isElectron: boolean;
   platform: string;
@@ -38,6 +49,10 @@ export interface ElectronWindowBridge {
     minimize: () => void;
     toggleMaximize: () => void;
     close: () => void;
+  };
+  media?: {
+    updateState: (state: ElectronTaskbarMediaState) => void;
+    onCommand: (callback: (command: ElectronMediaCommand) => void) => () => void;
   };
   updates?: {
     getMetadataSync: () => {

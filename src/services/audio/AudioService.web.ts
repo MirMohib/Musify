@@ -60,6 +60,25 @@ class WebAudioBackend implements AudioBackend {
       ...overrides,
     };
 
+    if (typeof navigator !== 'undefined' && 'mediaSession' in navigator) {
+      try {
+        navigator.mediaSession.playbackState = mapped.isPlaying ? 'playing' : 'paused';
+        if (
+          typeof navigator.mediaSession.setPositionState === 'function' &&
+          durationSec > 0 &&
+          Number.isFinite(durationSec)
+        ) {
+          navigator.mediaSession.setPositionState({
+            duration: durationSec,
+            playbackRate: this.desiredRate,
+            position: Math.min(durationSec, Math.max(0, currentSec)),
+          });
+        }
+      } catch {
+        // Ignore transient position state errors
+      }
+    }
+
     for (const listener of this.listeners) {
       listener(mapped);
     }

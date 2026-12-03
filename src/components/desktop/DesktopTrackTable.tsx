@@ -314,7 +314,8 @@ const styles = StyleSheet.create({
   },
   titleCol: {
     flex: 2.2,
-    minWidth: 180,
+    minWidth: 0,
+    overflow: 'hidden',
     flexDirection: 'row',
     alignItems: 'center',
     gap: 12,
@@ -322,11 +323,13 @@ const styles = StyleSheet.create({
   titleMeta: {
     flex: 1,
     minWidth: 0,
+    overflow: 'hidden',
     gap: 2,
   },
   titleLine: {
     flexDirection: 'row',
     alignItems: 'center',
+    minWidth: 0,
   },
   trackTitle: {
     fontFamily: FontFamily.medium,
@@ -337,6 +340,7 @@ const styles = StyleSheet.create({
   artistLine: {
     flexDirection: 'row',
     alignItems: 'center',
+    minWidth: 0,
     gap: 6,
   },
   explicitBadge: {
@@ -344,6 +348,7 @@ const styles = StyleSheet.create({
     borderRadius: 2,
     paddingHorizontal: 4,
     paddingVertical: 0.5,
+    flexShrink: 0,
   },
   explicitText: {
     fontFamily: FontFamily.bold,
@@ -357,11 +362,13 @@ const styles = StyleSheet.create({
   },
   albumCol: {
     flex: 1.3,
-    minWidth: 100,
+    minWidth: 0,
+    overflow: 'hidden',
   },
   metaCol: {
     flex: 0.9,
-    minWidth: 90,
+    minWidth: 0,
+    overflow: 'hidden',
   },
   cellMutedText: {
     fontFamily: FontFamily.regular,

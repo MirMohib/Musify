@@ -1,4 +1,4 @@
-const { app, BrowserWindow, dialog, ipcMain, Menu, shell } = require('electron');
+const { app, BrowserWindow, dialog, ipcMain, Menu, nativeImage, shell } = require('electron');
 const crypto = require('crypto');
 const fs = require('fs');
 const http = require('http');
@@ -37,6 +37,132 @@ const MIME_MAP = {
 let serverPort = 0;
 let mainWindow = null;
 const allowedAudioPaths = new Set();
+let taskbarIcons = null;
+let taskbarMediaState = {
+  hasTrack: false,
+  isPlaying: false,
+  canPrev: false,
+  canNext: false,
+  title: '',
+  artist: '',
+};
+
+if (process.platform === 'win32') {
+  app.setAppUserModelId('com.mohib.musify.desktop');
+}
+
+function createBitmapIcon(drawPixelAlpha) {
+  const size = 32;
+  const buf = Buffer.alloc(size * size * 4, 0);
+  const samples = [-0.25, 0.25];
+  for (let y = 0; y < size; y++) {
+    for (let x = 0; x < size; x++) {
+      let cov = 0;
+      for (const sy of samples) {
+        for (const sx of samples) {
+          if (drawPixelAlpha(x + 0.5 + sx, y + 0.5 + sy)) {
+            cov += 0.25;
+          }
+        }
+      }
+      if (cov > 0) {
+        const idx = (y * size + x) * 4;
+        buf[idx] = 255; // B
+        buf[idx + 1] = 255; // G
+        buf[idx + 2] = 255; // R
+        buf[idx + 3] = Math.round(cov * 255); // A
+      }
+    }
+  }
+  return nativeImage.createFromBitmap(buf, { width: size, height: size, scaleFactor: 2.0 });
+}
+
+function getTaskbarIcons() {
+  if (taskbarIcons) return taskbarIcons;
+
+  // Play triangle |>
+  const play = createBitmapIcon((x, y) => {
+    if (x < 9 || x > 25) return false;
+    const halfH = ((25 - x) / 16) * 10;
+    return Math.abs(y - 16) <= halfH;
+  });
+
+  // Pause bars ||
+  const pause = createBitmapIcon((x, y) => {
+    if (y < 6 || y > 26) return false;
+    return (x >= 9 && x <= 13.8) || (x >= 18.2 && x <= 23);
+  });
+
+  // Previous |<
+  const prev = createBitmapIcon((x, y) => {
+    if (y < 7 || y > 25) return false;
+    if (x >= 7 && x <= 10.2) return true;
+    if (x >= 11 && x <= 24.5) {
+      const halfH = ((x - 11) / 13.5) * 9;
+      return Math.abs(y - 16) <= halfH;
+    }
+    return false;
+  });
+
+  // Next >|
+  const next = createBitmapIcon((x, y) => {
+    if (y < 7 || y > 25) return false;
+    if (x >= 21.8 && x <= 25) return true;
+    if (x >= 7.5 && x <= 21) {
+      const halfH = ((21 - x) / 13.5) * 9;
+      return Math.abs(y - 16) <= halfH;
+    }
+    return false;
+  });
+
+  taskbarIcons = { play, pause, prev, next };
+  return taskbarIcons;
+}
+
+function sendMediaCommand(command) {
+  if (mainWindow && !mainWindow.isDestroyed()) {
+    mainWindow.webContents.send('media:command', command);
+  }
+}
+
+function applyTaskbarThumbBar() {
+  if (process.platform !== 'win32' || !mainWindow || mainWindow.isDestroyed()) {
+    return;
+  }
+  try {
+    const icons = getTaskbarIcons();
+    const { hasTrack, isPlaying, canPrev, canNext, title, artist } = taskbarMediaState;
+
+    mainWindow.setThumbarButtons([
+      {
+        tooltip: 'Previous',
+        icon: icons.prev,
+        flags: hasTrack && canPrev ? [] : ['disabled'],
+        click: () => sendMediaCommand('previous'),
+      },
+      {
+        tooltip: isPlaying ? 'Pause' : 'Play',
+        icon: isPlaying ? icons.pause : icons.play,
+        flags: hasTrack ? [] : ['disabled'],
+        click: () => sendMediaCommand('togglePlayPause'),
+      },
+      {
+        tooltip: 'Next',
+        icon: icons.next,
+        flags: hasTrack && canNext ? [] : ['disabled'],
+        click: () => sendMediaCommand('next'),
+      },
+    ]);
+
+    const nextWindowTitle =
+      hasTrack && isPlaying && title
+        ? `${title}${artist ? ` - ${artist}` : ''}`
+        : 'Musify';
+    mainWindow.setTitle(nextWindowTitle);
+  } catch {
+    // Ignore taskbar toolbar errors when window handle is not yet visible
+  }
+}
 
 function getDataFilePath() {
   return path.join(app.getPath('userData'), 'musify-db.json');
@@ -665,6 +791,19 @@ function registerIpcHandlers() {
   ipcMain.on('window:close', () => {
     if (mainWindow && !mainWindow.isDestroyed()) mainWindow.close();
   });
+
+  ipcMain.on('media:updateState', (_event, nextState) => {
+    if (!nextState || typeof nextState !== 'object') return;
+    taskbarMediaState = {
+      hasTrack: Boolean(nextState.hasTrack),
+      isPlaying: Boolean(nextState.isPlaying),
+      canPrev: Boolean(nextState.canPrev),
+      canNext: Boolean(nextState.canNext),
+      title: typeof nextState.title === 'string' ? nextState.title.slice(0, 120) : '',
+      artist: typeof nextState.artist === 'string' ? nextState.artist.slice(0, 120) : '',
+    };
+    applyTaskbarThumbBar();
+  });
 }
 
 function createWindow() {
@@ -698,6 +837,18 @@ function createWindow() {
   if (!isMac) {
     Menu.setApplicationMenu(null);
   }
+
+  mainWindow.once('ready-to-show', () => {
+    applyTaskbarThumbBar();
+  });
+
+  mainWindow.webContents.on('did-finish-load', () => {
+    applyTaskbarThumbBar();
+  });
+
+  mainWindow.on('show', () => {
+    applyTaskbarThumbBar();
+  });
 
   mainWindow.webContents.on('preload-error', (_event, preloadPath, error) => {
     console.error('Preload error:', preloadPath, error);

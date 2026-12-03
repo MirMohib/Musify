@@ -205,8 +205,8 @@ export const SongTile = React.memo(function SongTile({
             accessibilityLabel={isLiked ? 'Unlike track' : 'Like track'}
           >
             <Ionicons
-              name={isLiked ? 'heart' : 'heart-outline'}
-              size={17}
+              name={isLiked ? 'checkmark-circle' : 'add-circle-outline'}
+              size={18}
               color={isLiked ? Palette.brandGreen : theme.textSecondary}
             />
           </Pressable>
@@ -282,22 +282,23 @@ const styles = StyleSheet.create({
     minHeight: 62,
   },
   desktopRow: {
-    marginHorizontal: Spacing.md,
+    marginHorizontal: 12,
     paddingHorizontal: 12,
-    borderRadius: Radii.md,
+    borderRadius: 4,
     minHeight: 56,
   },
   desktopRowActive: {
-    backgroundColor: 'rgba(29,185,84,0.08)',
+    backgroundColor: 'rgba(255,255,255,0.05)',
   },
   desktopRowHover: {
-    backgroundColor: 'rgba(255,255,255,0.07)',
+    backgroundColor: 'rgba(255,255,255,0.09)',
   },
   indexCol: {
     width: 24,
     alignItems: 'center',
     justifyContent: 'center',
     marginRight: Spacing.sm,
+    flexShrink: 0,
   },
   indexText: {
     fontFamily: FontFamily.medium,
@@ -306,6 +307,8 @@ const styles = StyleSheet.create({
   },
   desktopAlbumCol: {
     width: '24%',
+    minWidth: 0,
+    overflow: 'hidden',
     paddingHorizontal: Spacing.sm,
   },
   desktopAlbumText: {
@@ -314,23 +317,26 @@ const styles = StyleSheet.create({
   },
   desktopDuration: {
     fontFamily: FontFamily.regular,
-    fontSize: 12,
+    fontSize: 12.5,
     minWidth: 38,
     textAlign: 'right',
     marginRight: 4,
   },
   artwork: {
     marginRight: Spacing.md,
+    flexShrink: 0,
   },
   meta: {
     flex: 1,
     minWidth: 0,
+    overflow: 'hidden',
     justifyContent: 'center',
     gap: 3,
   },
   titleRow: {
     flexDirection: 'row',
     alignItems: 'center',
+    minWidth: 0,
     gap: 6,
   },
   title: {
@@ -341,6 +347,7 @@ const styles = StyleSheet.create({
   subtitleRow: {
     flexDirection: 'row',
     alignItems: 'center',
+    minWidth: 0,
     gap: 6,
   },
   downloadedBadge: {
@@ -383,6 +390,7 @@ const styles = StyleSheet.create({
   actions: {
     flexDirection: 'row',
     alignItems: 'center',
+    flexShrink: 0,
     gap: 6,
     marginLeft: Spacing.sm,
   },

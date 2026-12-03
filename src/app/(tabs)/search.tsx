@@ -486,7 +486,12 @@ export default function SearchScreen() {
                   <Text style={styles.warningText}>{sourceErrors.join(' · ')}</Text>
                 )}
                 {matchedArtists.length > 0 && (
-                  <View style={styles.topResultSection}>
+                  <View
+                    style={[
+                      styles.topResultSection,
+                      isDesktop && { paddingHorizontal: 24 },
+                    ]}
+                  >
                     <Text style={[styles.topResultHeading, { color: theme.text }]}>
                       Artist
                     </Text>
@@ -607,15 +612,22 @@ export default function SearchScreen() {
                   </View>
                 )}
                 {visibleResults[0] && (
-                  <View style={styles.topResultSection}>
+                  <View
+                    style={[
+                      styles.topResultSection,
+                      isDesktop && { paddingHorizontal: 24 },
+                    ]}
+                  >
                     <Text style={[styles.topResultHeading, { color: theme.text }]}>
                       Top result
                     </Text>
                     <Pressable
                       onPress={() => handleTrackPress(visibleResults[0])}
-                      style={({ pressed }) => [
+                      style={({ hovered, pressed }: { hovered?: boolean; pressed: boolean }) => [
                         styles.topResultCard,
-                        { backgroundColor: isDesktop ? '#1F1F1F' : theme.surfaceElevated },
+                        { backgroundColor: isDesktop ? '#181818' : theme.surfaceElevated },
+                        isDesktop && styles.topResultCardDesktop,
+                        isDesktop && hovered && { backgroundColor: '#242424' },
                         pressed && { opacity: 0.85 },
                       ]}
                       accessibilityLabel={`Play top result ${visibleResults[0].title}`}
@@ -625,8 +637,8 @@ export default function SearchScreen() {
                         localArtworkUri={visibleResults[0].localArtworkUri}
                         artworkAsset={visibleResults[0].artworkAsset}
                         dominantColor={visibleResults[0].dominantColor}
-                        size={68}
-                        borderRadius={Radii.lg}
+                        size={isDesktop ? 84 : 68}
+                        borderRadius={isDesktop ? 6 : Radii.lg}
                       />
                       <View style={styles.topResultMeta}>
                         <View style={styles.topResultBadges}>
@@ -642,16 +654,22 @@ export default function SearchScreen() {
                           )}
                         </View>
                         <Text
-                          style={[styles.topResultTitle, { color: theme.text }]}
+                          style={[
+                            styles.topResultTitle,
+                            { color: theme.text },
+                            isDesktop && { fontSize: 22, lineHeight: 28 },
+                          ]}
                           numberOfLines={1}
+                          ellipsizeMode="tail"
                         >
                           {visibleResults[0].title}
                         </Text>
                         <Text
                           style={[styles.topResultArtist, { color: theme.textSecondary }]}
                           numberOfLines={1}
+                          ellipsizeMode="tail"
                         >
-                          {visibleResults[0].artist}
+                          Song • {visibleResults[0].artist}
                         </Text>
                       </View>
                       <View style={styles.topResultPlayBtn}>
@@ -670,7 +688,15 @@ export default function SearchScreen() {
                       </View>
                     </Pressable>
                     {visibleResults.length > 1 && (
-                      <Text style={[styles.songsHeading, { color: theme.text }]}>Songs</Text>
+                      <Text
+                        style={[
+                          styles.songsHeading,
+                          { color: theme.text },
+                          isDesktop && { fontSize: 20, marginTop: 22 },
+                        ]}
+                      >
+                        Songs
+                      </Text>
                     )}
                   </View>
                 )}
@@ -1076,9 +1102,16 @@ const styles = StyleSheet.create({
     borderRadius: Radii.xl,
     gap: Spacing.md,
   },
+  topResultCardDesktop: {
+    maxWidth: 480,
+    padding: 18,
+    borderRadius: 8,
+  },
   topResultMeta: {
     flex: 1,
-    gap: 3,
+    minWidth: 0,
+    overflow: 'hidden',
+    gap: 4,
   },
   topResultBadges: {
     flexDirection: 'row',

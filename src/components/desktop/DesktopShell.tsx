@@ -47,6 +47,15 @@ textarea:focus-visible {
   outline: none !important;
   box-shadow: none !important;
 }
+*:focus,
+*:focus-visible,
+[role="button"]:focus,
+[role="button"]:focus-visible,
+[tabindex]:focus,
+[tabindex]:focus-visible {
+  outline: none !important;
+  -webkit-tap-highlight-color: transparent;
+}
 `;
 
 interface DesktopShellProps {

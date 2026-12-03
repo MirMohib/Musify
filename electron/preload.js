@@ -37,6 +37,19 @@ contextBridge.exposeInMainWorld('electronAPI', {
     toggleMaximize: () => ipcRenderer.send('window:toggleMaximize'),
     close: () => ipcRenderer.send('window:close'),
   },
+  media: {
+    updateState: (state) => ipcRenderer.send('media:updateState', state),
+    onCommand: (callback) => {
+      if (typeof callback !== 'function') return () => {};
+      const handler = (_event, command) => {
+        callback(command);
+      };
+      ipcRenderer.on('media:command', handler);
+      return () => {
+        ipcRenderer.removeListener('media:command', handler);
+      };
+    },
+  },
   updates: {
     getMetadataSync: () => safeGetMetadata(),
     check: () => ipcRenderer.invoke('ota:check'),

@@ -309,14 +309,18 @@ export function DesktopRightPanel() {
             {/* Title + Artist on Left | Share + Green Checkmark on Right */}
             <View style={styles.trackMetaRow}>
               <View style={styles.trackMetaLeft}>
-                <Pressable onPress={() => router.push('/player')}>
+                <Pressable
+                  onPress={() => router.push('/player')}
+                  style={{ maxWidth: '100%', minWidth: 0 }}
+                >
                   {({ hovered }: { hovered?: boolean }) => (
                     <Text
                       style={[
                         styles.heroTitle,
                         hovered && { textDecorationLine: 'underline' },
                       ]}
-                      numberOfLines={2}
+                      numberOfLines={1}
+                      ellipsizeMode="tail"
                     >
                       {currentTrack.title}
                     </Text>
@@ -333,6 +337,7 @@ export function DesktopRightPanel() {
                       },
                     })
                   }
+                  style={{ maxWidth: '100%', minWidth: 0 }}
                 >
                   {({ hovered }: { hovered?: boolean }) => (
                     <Text
@@ -341,6 +346,7 @@ export function DesktopRightPanel() {
                         hovered && { color: Palette.white, textDecorationLine: 'underline' },
                       ]}
                       numberOfLines={1}
+                      ellipsizeMode="tail"
                     >
                       {currentTrack.artist}
                     </Text>
@@ -348,7 +354,7 @@ export function DesktopRightPanel() {
                 </Pressable>
               </View>
 
-              <View style={styles.trackMetaActions}>
+              <View style={[styles.trackMetaActions, { flexShrink: 0 }]}>
                 <Pressable
                   onPress={() =>
                     router.push({

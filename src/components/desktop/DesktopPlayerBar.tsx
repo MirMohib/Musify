@@ -25,6 +25,7 @@ export function DesktopPlayerBar() {
   const isCanvasPlayer = pathname === '/player';
 
   const currentTrack = usePlayerStore((s) => s.currentTrack);
+  const queueLength = usePlayerStore((s) => s.queue.length);
   const isPlaying = usePlayerStore((s) => s.isPlaying);
   const isBuffering = usePlayerStore((s) => s.isBuffering);
   const positionMs = usePlayerStore((s) => s.positionMs);
@@ -101,8 +102,104 @@ export function DesktopPlayerBar() {
     };
 
     window.addEventListener('keydown', onKeyDown);
-    return () => window.removeEventListener('keydown', onKeyDown);
+
+    // Subscribe to Windows Taskbar thumbnail toolbar buttons (Previous / Play-Pause / Next)
+    const unsubscribeTaskbarCmd = window.electronAPI?.media?.onCommand?.((command) => {
+      const store = usePlayerStore.getState();
+      if (command === 'previous') {
+        void store.previous();
+      } else if (command === 'togglePlayPause') {
+        void store.togglePlayPause();
+      } else if (command === 'next') {
+        void store.next();
+      }
+    });
+
+    // Wire OS MediaSession (Windows Win+A / Volume Flyout / Hardware Media Keys / macOS Now Playing)
+    if (typeof navigator !== 'undefined' && 'mediaSession' in navigator) {
+      const bindAction = (
+        action: MediaSessionAction,
+        handler: MediaSessionActionHandler | null
+      ) => {
+        try {
+          navigator.mediaSession.setActionHandler(action, handler);
+        } catch {
+          // Ignore unsupported actions
+        }
+      };
+
+      bindAction('play', () => {
+        const s = usePlayerStore.getState();
+        if (!s.isPlaying) void s.togglePlayPause();
+      });
+      bindAction('pause', () => {
+        const s = usePlayerStore.getState();
+        if (s.isPlaying) void s.togglePlayPause();
+      });
+      bindAction('previoustrack', () => {
+        void usePlayerStore.getState().previous();
+      });
+      bindAction('nexttrack', () => {
+        void usePlayerStore.getState().next();
+      });
+      bindAction('seekbackward', (details) => {
+        const s = usePlayerStore.getState();
+        const offsetMs = (details.seekOffset ?? 10) * 1000;
+        void s.seekTo(Math.max(0, s.positionMs - offsetMs));
+      });
+      bindAction('seekforward', (details) => {
+        const s = usePlayerStore.getState();
+        const offsetMs = (details.seekOffset ?? 10) * 1000;
+        const maxDur = s.durationMs || s.currentTrack?.durationMs || 0;
+        void s.seekTo(maxDur > 0 ? Math.min(maxDur, s.positionMs + offsetMs) : s.positionMs + offsetMs);
+      });
+      bindAction('seekto', (details) => {
+        if (typeof details.seekTime === 'number') {
+          void usePlayerStore.getState().seekTo(details.seekTime * 1000);
+        }
+      });
+    }
+
+    return () => {
+      window.removeEventListener('keydown', onKeyDown);
+      unsubscribeTaskbarCmd?.();
+    };
   }, []);
+
+  useEffect(() => {
+    if (Platform.OS !== 'web') return;
+
+    const hasTrack = Boolean(currentTrack);
+    if (typeof document !== 'undefined') {
+      document.title =
+        hasTrack && isPlaying && currentTrack
+          ? `${currentTrack.title} - ${currentTrack.artist}`
+          : 'Musify';
+    }
+
+    if (typeof window !== 'undefined') {
+      window.electronAPI?.media?.updateState?.({
+        hasTrack,
+        isPlaying,
+        canPrev: hasTrack,
+        canNext: hasTrack && queueLength > 0,
+        title: currentTrack?.title ?? '',
+        artist: currentTrack?.artist ?? '',
+      });
+    }
+
+    if (typeof navigator !== 'undefined' && 'mediaSession' in navigator) {
+      try {
+        navigator.mediaSession.playbackState = hasTrack
+          ? isPlaying
+            ? 'playing'
+            : 'paused'
+          : 'none';
+      } catch {
+        // Ignore read-only playbackState implementations
+      }
+    }
+  }, [currentTrack, isPlaying, queueLength]);
 
   const handleToggleMute = () => {
     if (volume > 0) {
@@ -165,11 +262,15 @@ export function DesktopPlayerBar() {
             </Pressable>
 
             <View style={styles.metaCol}>
-              <Pressable onPress={handleToggleCanvasPlayer} style={{ alignSelf: 'flex-start' }}>
+              <Pressable
+                onPress={handleToggleCanvasPlayer}
+                style={styles.metaTextBtn}
+              >
                 {({ hovered }: { hovered?: boolean }) => (
                   <Text
                     style={[styles.trackTitle, hovered && styles.hoverUnderline]}
                     numberOfLines={1}
+                    ellipsizeMode="tail"
                   >
                     {currentTrack.title}
                   </Text>
@@ -186,7 +287,7 @@ export function DesktopPlayerBar() {
                     },
                   })
                 }
-                style={{ alignSelf: 'flex-start' }}
+                style={styles.metaTextBtn}
               >
                 {({ hovered }: { hovered?: boolean }) => (
                   <Text
@@ -195,6 +296,7 @@ export function DesktopPlayerBar() {
                       hovered && { color: Palette.white, textDecorationLine: 'underline' },
                     ]}
                     numberOfLines={1}
+                    ellipsizeMode="tail"
                   >
                     {currentTrack.artist}
                   </Text>
@@ -552,15 +654,23 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     gap: 12,
     width: '30%',
-    minWidth: 200,
+    maxWidth: '30%',
+    minWidth: 180,
+    overflow: 'hidden',
   },
   thumbWrap: {
     flexShrink: 0,
   },
   metaCol: {
-    flexShrink: 1,
+    flex: 1,
     minWidth: 0,
+    overflow: 'hidden',
     gap: 2,
+  },
+  metaTextBtn: {
+    alignSelf: 'flex-start',
+    maxWidth: '100%',
+    minWidth: 0,
   },
   idleTitle: {
     fontFamily: FontFamily.medium,
@@ -581,9 +691,10 @@ const styles = StyleSheet.create({
     color: '#B3B3B3',
   },
   likeCheckBtn: {
-    marginLeft: 2,
+    marginLeft: 4,
     width: 28,
     height: 28,
+    flexShrink: 0,
     alignItems: 'center',
     justifyContent: 'center',
   },
