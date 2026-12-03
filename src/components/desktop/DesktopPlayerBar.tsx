@@ -1,6 +1,5 @@
 import { Ionicons } from '@expo/vector-icons';
-import { LinearGradient } from 'expo-linear-gradient';
-import { useRouter } from 'expo-router';
+import { usePathname, useRouter } from 'expo-router';
 import React, { useEffect, useState } from 'react';
 import {
   Platform,
@@ -12,19 +11,19 @@ import {
 } from 'react-native';
 
 import { ArtworkColorSampler } from '@/components/ArtworkColorSampler';
-import { PlayingEqualizer } from '@/components/PlayingEqualizer';
 import { SeekSlider } from '@/components/SeekSlider';
 import { TrackArtwork } from '@/components/TrackArtwork';
-import { FontFamily, Palette, Radii, Spacing } from '@/constants/theme';
+import { FontFamily, Palette, Spacing } from '@/constants/theme';
 import { audioService } from '@/services/audio/AudioService';
 import { useDesktopUiStore } from '@/store/useDesktopUiStore';
 import { useLibraryStore } from '@/store/useLibraryStore';
 import { usePlayerStore } from '@/store/usePlayerStore';
-import { buildDynamicPlayerGradient } from '@/utils/colorUtils';
-import { getSourceLabel, hexWithAlpha } from '@/utils/format';
 
 export function DesktopPlayerBar() {
   const router = useRouter();
+  const pathname = usePathname();
+  const isCanvasPlayer = pathname === '/player';
+
   const currentTrack = usePlayerStore((s) => s.currentTrack);
   const isPlaying = usePlayerStore((s) => s.isPlaying);
   const isBuffering = usePlayerStore((s) => s.isBuffering);
@@ -49,7 +48,7 @@ export function DesktopPlayerBar() {
   const rightPanelTab = useDesktopUiStore((s) => s.rightPanelTab);
   const toggleRightPanel = useDesktopUiStore((s) => s.toggleRightPanel);
 
-  const [volWidth, setVolWidth] = useState(96);
+  const [volWidth, setVolWidth] = useState(92);
   const [volHovered, setVolHovered] = useState(false);
   const [volDragging, setVolDragging] = useState(false);
   const [prevVolume, setPrevVolume] = useState(1);
@@ -63,7 +62,6 @@ export function DesktopPlayerBar() {
     void audioService.setVolume(clamped);
   };
 
-  // Global desktop keyboard shortcuts
   useEffect(() => {
     if (Platform.OS !== 'web' || typeof window === 'undefined') return;
     const onKeyDown = (e: KeyboardEvent) => {
@@ -73,9 +71,12 @@ export function DesktopPlayerBar() {
         return;
       }
 
-      if (e.key === 'Escape' && useDesktopUiStore.getState().commandPaletteOpen) {
-        useDesktopUiStore.getState().setCommandPaletteOpen(false);
-        return;
+      if (e.key === 'Escape') {
+        if (useDesktopUiStore.getState().commandPaletteOpen) {
+          useDesktopUiStore.getState().setCommandPaletteOpen(false);
+          return;
+        }
+        useDesktopUiStore.getState().closeTransientMenus();
       }
 
       const target = e.target as HTMLElement | null;
@@ -112,181 +113,216 @@ export function DesktopPlayerBar() {
     }
   };
 
-  const accentHex = currentTrack?.dominantColor || Palette.brandGreen;
-  const ambientTint = hexWithAlpha(
-    buildDynamicPlayerGradient(accentHex, '#181822', '#101014').top,
-    currentTrack ? 0.34 : 0.08
-  );
+  const handleRightTabToggle = (tab: 'now-playing' | 'lyrics' | 'queue') => {
+    if (isCanvasPlayer) {
+      useDesktopUiStore.getState().setRightPanelTab(tab);
+      if (router.canGoBack()) {
+        router.back();
+      } else {
+        router.replace('/(tabs)');
+      }
+      return;
+    }
+    toggleRightPanel(tab);
+  };
+
+  const handleToggleCanvasPlayer = () => {
+    if (isCanvasPlayer) {
+      if (router.canGoBack()) {
+        router.back();
+      } else {
+        router.replace('/(tabs)');
+      }
+    } else if (currentTrack) {
+      router.push('/player');
+    }
+  };
+
+  const volActive = volHovered || volDragging;
+  const volThumbLeft = Math.max(0, Math.min(volWidth - 12, volume * volWidth - 6));
 
   return (
-    <LinearGradient
-      colors={[ambientTint, '#101014', '#101014']}
-      start={{ x: 0, y: 0.5 }}
-      end={{ x: 0.65, y: 0.5 }}
-      style={styles.bar}
-    >
+    <View style={styles.bar}>
       <ArtworkColorSampler track={currentTrack} />
 
-      {/* Left: Artwork + Title + Source Pill + Like */}
+      {/* Left: 56x56 Artwork + Title / Artist + Green Liked Checkmark */}
       <View style={styles.leftCol}>
         {currentTrack ? (
           <>
             <Pressable
               onPress={() => toggleRightPanel('now-playing')}
               style={styles.thumbWrap}
-              accessibilityLabel="Open Now Playing Studio"
+              accessibilityLabel="Toggle Now Playing view"
             >
               <TrackArtwork
                 artworkUrl={currentTrack.artworkUrl}
                 localArtworkUri={currentTrack.localArtworkUri}
                 artworkAsset={currentTrack.artworkAsset}
                 dominantColor={currentTrack.dominantColor}
-                size={58}
-                borderRadius={8}
+                size={56}
+                borderRadius={4}
               />
             </Pressable>
 
             <View style={styles.metaCol}>
-              <View style={styles.titleLine}>
-                <PlayingEqualizer active isPlaying={isPlaying} />
-                <Pressable onPress={() => router.push('/player')} style={{ flexShrink: 1 }}>
-                  <Text style={styles.trackTitle} numberOfLines={1}>
+              <Pressable onPress={handleToggleCanvasPlayer} style={{ alignSelf: 'flex-start' }}>
+                {({ hovered }: { hovered?: boolean }) => (
+                  <Text
+                    style={[styles.trackTitle, hovered && styles.hoverUnderline]}
+                    numberOfLines={1}
+                  >
                     {currentTrack.title}
                   </Text>
-                </Pressable>
-              </View>
+                )}
+              </Pressable>
 
-              <View style={styles.artistLine}>
-                <Pressable
-                  onPress={() =>
-                    router.push({
-                      pathname: '/artist/[id]',
-                      params: {
-                        id: currentTrack.artistId || currentTrack.artist,
-                        name: currentTrack.artist,
-                      },
-                    })
-                  }
-                  style={{ flexShrink: 1 }}
-                >
-                  <Text style={styles.trackArtist} numberOfLines={1}>
+              <Pressable
+                onPress={() =>
+                  router.push({
+                    pathname: '/artist/[id]',
+                    params: {
+                      id: currentTrack.artistId || currentTrack.artist,
+                      name: currentTrack.artist,
+                    },
+                  })
+                }
+                style={{ alignSelf: 'flex-start' }}
+              >
+                {({ hovered }: { hovered?: boolean }) => (
+                  <Text
+                    style={[
+                      styles.trackArtist,
+                      hovered && { color: Palette.white, textDecorationLine: 'underline' },
+                    ]}
+                    numberOfLines={1}
+                  >
                     {currentTrack.artist}
                   </Text>
-                </Pressable>
-                <View style={styles.sourceChip}>
-                  <Text style={styles.sourceChipText}>
-                    {getSourceLabel(currentTrack.sourceId)}
-                  </Text>
-                </View>
-              </View>
+                )}
+              </Pressable>
             </View>
 
             <Pressable
               onPress={() => void toggleLike(currentTrack)}
               hitSlop={8}
-              style={({ hovered }: { hovered?: boolean }) => [
-                styles.iconActionBtn,
-                hovered && styles.iconActionBtnHover,
-              ]}
-              accessibilityLabel={isLiked ? 'Unlike song' : 'Like song'}
+              style={styles.likeCheckBtn}
+              accessibilityLabel={isLiked ? 'Remove from Liked Songs' : 'Save to Liked Songs'}
             >
-              <Ionicons
-                name={isLiked ? 'heart' : 'heart-outline'}
-                size={19}
-                color={isLiked ? Palette.brandGreen : '#B8B8C4'}
-              />
+              {({ hovered }: { hovered?: boolean }) => (
+                <Ionicons
+                  name={isLiked ? 'checkmark-circle' : 'add-circle-outline'}
+                  size={19}
+                  color={isLiked ? Palette.brandGreen : hovered ? Palette.white : '#B3B3B3'}
+                />
+              )}
             </Pressable>
           </>
         ) : (
           <View style={styles.metaCol}>
-            <Text style={styles.idleTitle}>Ready to play</Text>
-            <Text style={styles.trackArtist}>Press Ctrl+K to search any song</Text>
+            <Text style={styles.idleTitle}>Not Playing</Text>
+            <Text style={styles.trackArtist}>Pick any track to begin</Text>
           </View>
         )}
       </View>
 
-      {/* Center: Playback Controls & Seek Slider */}
+      {/* Center: Transport Controls (White Circle Play) + Slim Progress Bar */}
       <View style={styles.centerCol}>
         <View style={styles.controlsRow}>
           <Pressable
             onPress={toggleShuffle}
             hitSlop={8}
-            style={({ hovered }: { hovered?: boolean }) => [
-              styles.smallCtrlBtn,
-              hovered && styles.iconActionBtnHover,
-            ]}
+            style={styles.ctrlSlot}
             accessibilityLabel="Toggle shuffle"
           >
-            <Ionicons
-              name="shuffle"
-              size={18}
-              color={shuffle ? Palette.brandGreen : '#B8B8C4'}
-            />
+            {({ hovered }: { hovered?: boolean }) => (
+              <>
+                <Ionicons
+                  name="shuffle"
+                  size={17}
+                  color={shuffle ? Palette.brandGreen : hovered ? Palette.white : '#B3B3B3'}
+                />
+                {shuffle && <View style={styles.activeDot} />}
+              </>
+            )}
           </Pressable>
 
           <Pressable
             onPress={() => void playPrevious()}
             hitSlop={8}
-            style={({ hovered }: { hovered?: boolean }) => [
-              styles.smallCtrlBtn,
-              hovered && styles.iconActionBtnHover,
-            ]}
+            style={styles.ctrlSlot}
             accessibilityLabel="Previous track"
           >
-            <Ionicons name="play-skip-back" size={20} color="#F2F2F7" />
+            {({ hovered }: { hovered?: boolean }) => (
+              <Ionicons
+                name="play-skip-back"
+                size={19}
+                color={hovered ? Palette.white : '#B3B3B3'}
+              />
+            )}
           </Pressable>
 
           <Pressable
             onPress={() => void togglePlayPause()}
             style={({ hovered, pressed }: { hovered?: boolean; pressed: boolean }) => [
-              styles.playBtn,
-              hovered && { backgroundColor: '#1ED760' },
-              pressed && { opacity: 0.86 },
+              styles.playBtnWhite,
+              hovered && { transform: [{ scale: 1.05 }] },
+              pressed && { opacity: 0.88 },
             ]}
             accessibilityLabel={isPlaying ? 'Pause' : 'Play'}
           >
             <Ionicons
               name={isBuffering ? 'ellipsis-horizontal' : isPlaying ? 'pause' : 'play'}
-              size={19}
-              color="#08080C"
-              style={!isPlaying && !isBuffering ? { marginLeft: 2 } : undefined}
+              size={17}
+              color="#000000"
+              style={!isPlaying && !isBuffering ? { marginLeft: 1.5 } : undefined}
             />
           </Pressable>
 
           <Pressable
             onPress={() => void playNext()}
             hitSlop={8}
-            style={({ hovered }: { hovered?: boolean }) => [
-              styles.smallCtrlBtn,
-              hovered && styles.iconActionBtnHover,
-            ]}
+            style={styles.ctrlSlot}
             accessibilityLabel="Next track"
           >
-            <Ionicons name="play-skip-forward" size={20} color="#F2F2F7" />
+            {({ hovered }: { hovered?: boolean }) => (
+              <Ionicons
+                name="play-skip-forward"
+                size={19}
+                color={hovered ? Palette.white : '#B3B3B3'}
+              />
+            )}
           </Pressable>
 
           <Pressable
             onPress={cycleRepeat}
             hitSlop={8}
-            style={({ hovered }: { hovered?: boolean }) => [
-              styles.smallCtrlBtn,
-              styles.repeatBtn,
-              hovered && styles.iconActionBtnHover,
-            ]}
+            style={styles.ctrlSlot}
             accessibilityLabel="Cycle repeat"
           >
-            <Ionicons
-              name="repeat"
-              size={18}
-              color={repeatMode !== 'off' ? Palette.brandGreen : '#B8B8C4'}
-            />
-            {repeatMode === 'one' && <Text style={styles.repeatOne}>1</Text>}
+            {({ hovered }: { hovered?: boolean }) => (
+              <>
+                <Ionicons
+                  name="repeat"
+                  size={17}
+                  color={
+                    repeatMode !== 'off'
+                      ? Palette.brandGreen
+                      : hovered
+                        ? Palette.white
+                        : '#B3B3B3'
+                  }
+                />
+                {repeatMode !== 'off' && <View style={styles.activeDot} />}
+                {repeatMode === 'one' && <Text style={styles.repeatOne}>1</Text>}
+              </>
+            )}
           </Pressable>
         </View>
 
         <View style={styles.seekWrap}>
           <SeekSlider
             inline
+            showTotalDuration
             positionMs={positionMs}
             durationMs={durationMs || currentTrack?.durationMs || 0}
             onSeek={(ms) => void seekTo(ms)}
@@ -294,78 +330,80 @@ export function DesktopPlayerBar() {
         </View>
       </View>
 
-      {/* Right: Studio, Lyrics, Queue, Volume, Fullscreen */}
+      {/* Right: Lyrics, Queue, Devices, Volume, Now Playing Toggle, Full-Canvas Expand */}
       <View style={styles.rightCol}>
         <Pressable
-          onPress={() => toggleRightPanel('now-playing')}
+          onPress={() => handleRightTabToggle('lyrics')}
           hitSlop={6}
-          style={({ hovered }: { hovered?: boolean }) => [
-            styles.iconActionBtn,
-            hovered && styles.iconActionBtnHover,
-          ]}
-          accessibilityLabel="Now Playing Studio"
+          style={styles.iconActionBtn}
+          accessibilityLabel="Lyrics"
         >
-          <Ionicons
-            name="disc-outline"
-            size={18}
-            color={
-              rightPanelOpen && rightPanelTab === 'now-playing'
-                ? Palette.brandGreen
-                : '#B8B8C4'
-            }
-          />
+          {({ hovered }: { hovered?: boolean }) => {
+            const active = !isCanvasPlayer && rightPanelOpen && rightPanelTab === 'lyrics';
+            return (
+              <>
+                <Ionicons
+                  name="mic-outline"
+                  size={17}
+                  color={active ? Palette.brandGreen : hovered ? Palette.white : '#B3B3B3'}
+                />
+                {active && <View style={styles.activeDot} />}
+              </>
+            );
+          }}
         </Pressable>
 
         <Pressable
-          onPress={() => toggleRightPanel('lyrics')}
+          onPress={() => handleRightTabToggle('queue')}
           hitSlop={6}
-          style={({ hovered }: { hovered?: boolean }) => [
-            styles.iconActionBtn,
-            hovered && styles.iconActionBtnHover,
-          ]}
-          accessibilityLabel="Lyrics panel"
+          style={styles.iconActionBtn}
+          accessibilityLabel="Queue"
         >
-          <Ionicons
-            name="mic-outline"
-            size={18}
-            color={
-              rightPanelOpen && rightPanelTab === 'lyrics' ? Palette.brandGreen : '#B8B8C4'
-            }
-          />
+          {({ hovered }: { hovered?: boolean }) => {
+            const active = !isCanvasPlayer && rightPanelOpen && rightPanelTab === 'queue';
+            return (
+              <>
+                <Ionicons
+                  name="reorder-three-outline"
+                  size={20}
+                  color={active ? Palette.brandGreen : hovered ? Palette.white : '#B3B3B3'}
+                />
+                {active && <View style={styles.activeDot} />}
+              </>
+            );
+          }}
         </Pressable>
 
         <Pressable
-          onPress={() => toggleRightPanel('queue')}
+          onPress={() => router.push('/devices')}
           hitSlop={6}
-          style={({ hovered }: { hovered?: boolean }) => [
-            styles.iconActionBtn,
-            hovered && styles.iconActionBtnHover,
-          ]}
-          accessibilityLabel="Queue panel"
+          style={styles.iconActionBtn}
+          accessibilityLabel="Connect to a device"
         >
-          <Ionicons
-            name="list"
-            size={19}
-            color={
-              rightPanelOpen && rightPanelTab === 'queue' ? Palette.brandGreen : '#B8B8C4'
-            }
-          />
+          {({ hovered }: { hovered?: boolean }) => (
+            <Ionicons
+              name="desktop-outline"
+              size={16}
+              color={hovered ? Palette.white : '#B3B3B3'}
+            />
+          )}
         </Pressable>
 
         <Pressable
           onPress={handleToggleMute}
           hitSlop={6}
-          style={({ hovered }: { hovered?: boolean }) => [
-            styles.iconActionBtn,
-            hovered && styles.iconActionBtnHover,
-          ]}
+          style={styles.iconActionBtn}
           accessibilityLabel="Mute toggle"
         >
-          <Ionicons
-            name={volume === 0 ? 'volume-mute' : volume < 0.5 ? 'volume-low' : 'volume-high'}
-            size={18}
-            color="#B8B8C4"
-          />
+          {({ hovered }: { hovered?: boolean }) => (
+            <Ionicons
+              name={
+                volume === 0 ? 'volume-mute-outline' : volume < 0.5 ? 'volume-low-outline' : 'volume-medium-outline'
+              }
+              size={18}
+              color={hovered ? Palette.white : '#B3B3B3'}
+            />
+          )}
         </Pressable>
 
         <View
@@ -434,43 +472,76 @@ export function DesktopPlayerBar() {
               } as Record<string, unknown>)
             : {})}
         >
-          <View pointerEvents="none" style={[styles.volTrackBg, (volHovered || volDragging) && { height: 5 }]}>
+          <View pointerEvents="none" style={styles.volTrackBg}>
             <View
               pointerEvents="none"
               style={[
                 styles.volTrackFill,
                 {
                   width: `${Math.round(volume * 100)}%`,
-                  backgroundColor: volHovered || volDragging ? Palette.brandGreen : Palette.white,
+                  backgroundColor: volActive ? Palette.brandGreen : Palette.white,
                 },
               ]}
             />
           </View>
+          {volActive && (
+            <View
+              pointerEvents="none"
+              style={[
+                styles.volThumb,
+                {
+                  left: volThumbLeft,
+                },
+              ]}
+            />
+          )}
         </View>
 
         <Pressable
-          onPress={() => router.push('/player')}
+          onPress={() => handleRightTabToggle('now-playing')}
           hitSlop={6}
-          style={({ hovered }: { hovered?: boolean }) => [
-            styles.iconActionBtn,
-            hovered && styles.iconActionBtnHover,
-          ]}
-          accessibilityLabel="Open full player"
+          style={styles.iconActionBtn}
+          accessibilityLabel="Now Playing view"
         >
-          <Ionicons name="expand-outline" size={18} color="#B8B8C4" />
+          {({ hovered }: { hovered?: boolean }) => {
+            const active = !isCanvasPlayer && rightPanelOpen && rightPanelTab === 'now-playing';
+            return (
+              <>
+                <Ionicons
+                  name="browsers-outline"
+                  size={16}
+                  color={active ? Palette.brandGreen : hovered ? Palette.white : '#B3B3B3'}
+                />
+                {active && <View style={styles.activeDot} />}
+              </>
+            );
+          }}
+        </Pressable>
+
+        <Pressable
+          onPress={handleToggleCanvasPlayer}
+          hitSlop={6}
+          style={styles.iconActionBtn}
+          accessibilityLabel={isCanvasPlayer ? 'Exit full player' : 'Open full screen player'}
+        >
+          {({ hovered }: { hovered?: boolean }) => (
+            <Ionicons
+              name={isCanvasPlayer ? 'contract-outline' : 'expand-outline'}
+              size={16}
+              color={isCanvasPlayer ? Palette.brandGreen : hovered ? Palette.white : '#B3B3B3'}
+            />
+          )}
         </Pressable>
       </View>
-    </LinearGradient>
+    </View>
   );
 }
 
 const styles = StyleSheet.create({
   bar: {
-    height: 88,
-    borderRadius: Radii.xl,
-    borderWidth: 1,
-    borderColor: 'rgba(255,255,255,0.08)',
-    paddingHorizontal: Spacing.lg,
+    height: 76,
+    backgroundColor: '#000000',
+    paddingHorizontal: 16,
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'space-between',
@@ -480,58 +551,45 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'center',
     gap: 12,
-    width: '29%',
-    minWidth: 210,
+    width: '30%',
+    minWidth: 200,
   },
   thumbWrap: {
-    position: 'relative',
+    flexShrink: 0,
   },
   metaCol: {
-    flex: 1,
+    flexShrink: 1,
     minWidth: 0,
-    gap: 3,
-  },
-  titleLine: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 6,
-  },
-  artistLine: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 7,
+    gap: 2,
   },
   idleTitle: {
-    fontFamily: FontFamily.semiBold,
+    fontFamily: FontFamily.medium,
     fontSize: 13.5,
-    color: '#D1D1DA',
+    color: '#B3B3B3',
   },
   trackTitle: {
-    fontFamily: FontFamily.bold,
+    fontFamily: FontFamily.medium,
     fontSize: 13.5,
     color: Palette.white,
   },
+  hoverUnderline: {
+    textDecorationLine: 'underline',
+  },
   trackArtist: {
     fontFamily: FontFamily.regular,
-    fontSize: 12,
-    color: '#A0A0AE',
+    fontSize: 11.5,
+    color: '#B3B3B3',
   },
-  sourceChip: {
-    paddingHorizontal: 6,
-    paddingVertical: 1.5,
-    borderRadius: 4,
-    backgroundColor: 'rgba(255,255,255,0.08)',
-  },
-  sourceChipText: {
-    fontFamily: FontFamily.bold,
-    fontSize: 9,
-    color: '#D1D1DA',
-    textTransform: 'uppercase',
-    letterSpacing: 0.4,
+  likeCheckBtn: {
+    marginLeft: 2,
+    width: 28,
+    height: 28,
+    alignItems: 'center',
+    justifyContent: 'center',
   },
   centerCol: {
     flex: 1,
-    maxWidth: 560,
+    maxWidth: 608,
     alignItems: 'center',
     justifyContent: 'center',
     paddingHorizontal: Spacing.md,
@@ -539,40 +597,45 @@ const styles = StyleSheet.create({
   controlsRow: {
     flexDirection: 'row',
     alignItems: 'center',
-    gap: 14,
+    gap: 18,
     marginBottom: 4,
   },
-  smallCtrlBtn: {
+  ctrlSlot: {
+    width: 28,
+    height: 28,
+    alignItems: 'center',
+    justifyContent: 'center',
+    position: 'relative',
+  },
+  playBtnWhite: {
     width: 32,
     height: 32,
     borderRadius: 16,
+    backgroundColor: Palette.white,
     alignItems: 'center',
     justifyContent: 'center',
   },
-  playBtn: {
-    width: 38,
-    height: 38,
-    borderRadius: 19,
+  activeDot: {
+    position: 'absolute',
+    bottom: 0,
+    width: 4,
+    height: 4,
+    borderRadius: 2,
     backgroundColor: Palette.brandGreen,
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-  repeatBtn: {
-    position: 'relative',
   },
   repeatOne: {
     position: 'absolute',
-    top: 3,
-    right: 4,
+    top: 2,
+    right: 2,
     fontFamily: FontFamily.bold,
-    fontSize: 8.5,
+    fontSize: 8,
     color: Palette.brandGreen,
   },
   seekWrap: {
     width: '100%',
   },
   rightCol: {
-    width: '27%',
+    width: '30%',
     minWidth: 210,
     flexDirection: 'row',
     alignItems: 'center',
@@ -580,29 +643,35 @@ const styles = StyleSheet.create({
     gap: 6,
   },
   iconActionBtn: {
-    width: 32,
-    height: 32,
-    borderRadius: 16,
+    width: 30,
+    height: 30,
     alignItems: 'center',
     justifyContent: 'center',
-  },
-  iconActionBtnHover: {
-    backgroundColor: 'rgba(255,255,255,0.09)',
+    position: 'relative',
   },
   volTrackWrap: {
-    width: 96,
-    height: 22,
+    width: 92,
+    height: 20,
     justifyContent: 'center',
-    marginHorizontal: 4,
+    marginHorizontal: 2,
+    position: 'relative',
   },
   volTrackBg: {
     height: 4,
     borderRadius: 2,
-    backgroundColor: 'rgba(255,255,255,0.2)',
+    backgroundColor: '#4D4D4D',
     overflow: 'hidden',
   },
   volTrackFill: {
     height: '100%',
     borderRadius: 2,
+  },
+  volThumb: {
+    position: 'absolute',
+    top: 4,
+    width: 12,
+    height: 12,
+    borderRadius: 6,
+    backgroundColor: Palette.white,
   },
 });

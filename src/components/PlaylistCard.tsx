@@ -3,7 +3,7 @@ import React, { useState } from 'react';
 import { Pressable, StyleSheet, Text, View } from 'react-native';
 
 import { TrackArtwork } from '@/components/TrackArtwork';
-import { FontFamily, Palette, Radii, Spacing } from '@/constants/theme';
+import { FontFamily, Palette, Spacing } from '@/constants/theme';
 import { useIsDesktop } from '@/hooks/useIsDesktop';
 import { useAppTheme } from '@/store/useSettingsStore';
 
@@ -34,7 +34,7 @@ export const PlaylistCard = React.memo(function PlaylistCard({
   const { isDesktop } = useIsDesktop();
   const [hovered, setHovered] = useState(false);
 
-  const cardWidth = isDesktop ? size + 20 : size;
+  const cardWidth = isDesktop ? size + 24 : size;
 
   return (
     <Pressable
@@ -46,7 +46,7 @@ export const PlaylistCard = React.memo(function PlaylistCard({
         { width: cardWidth },
         isDesktop && styles.desktopCard,
         isDesktop && hovered && styles.desktopCardHover,
-        pressed && { opacity: 0.8 },
+        pressed && { opacity: 0.82 },
       ]}
     >
       <View style={styles.artworkBox}>
@@ -56,24 +56,24 @@ export const PlaylistCard = React.memo(function PlaylistCard({
           artworkAsset={artworkAsset}
           dominantColor={dominantColor}
           size={size}
-          borderRadius={circular ? size / 2 : isDesktop ? 8 : 6}
+          borderRadius={circular ? size / 2 : 6}
           circular={circular}
         />
 
         {isDesktop && hovered && (
           <View style={[styles.hoverPlayBadge, circular && { bottom: 6, right: 6 }]}>
-            <Ionicons name="play" size={19} color="#08080C" style={{ marginLeft: 2 }} />
+            <Ionicons name="play" size={20} color="#000000" style={{ marginLeft: 2 }} />
           </View>
         )}
       </View>
 
       <View style={[styles.textWrap, circular && styles.centerText]}>
         <Text
-          numberOfLines={subtitle ? 1 : 2}
+          numberOfLines={2}
           style={[
             styles.title,
-            { color: theme.text },
-            isDesktop && { fontSize: 13.5 },
+            { color: isDesktop ? Palette.white : theme.text },
+            isDesktop && { fontSize: 14.5, lineHeight: 19 },
             circular && { textAlign: 'center' },
           ]}
         >
@@ -84,7 +84,8 @@ export const PlaylistCard = React.memo(function PlaylistCard({
             numberOfLines={2}
             style={[
               styles.subtitle,
-              { color: theme.textSecondary },
+              { color: isDesktop ? '#B3B3B3' : theme.textSecondary },
+              isDesktop && { fontSize: 13, lineHeight: 18 },
               circular && { textAlign: 'center' },
             ]}
           >
@@ -101,16 +102,13 @@ const styles = StyleSheet.create({
     marginRight: Spacing.md,
   },
   desktopCard: {
-    padding: 10,
-    borderRadius: Radii.lg,
-    backgroundColor: 'rgba(255,255,255,0.025)',
-    borderWidth: 1,
-    borderColor: 'rgba(255,255,255,0.04)',
-    marginRight: 12,
+    padding: 12,
+    borderRadius: 6,
+    backgroundColor: 'transparent',
+    marginRight: 2,
   },
   desktopCardHover: {
-    backgroundColor: 'rgba(255,255,255,0.085)',
-    borderColor: 'rgba(255,255,255,0.12)',
+    backgroundColor: '#1F1F1F',
   },
   artworkBox: {
     position: 'relative',
@@ -119,16 +117,21 @@ const styles = StyleSheet.create({
     position: 'absolute',
     bottom: 8,
     right: 8,
-    width: 40,
-    height: 40,
-    borderRadius: 20,
+    width: 46,
+    height: 46,
+    borderRadius: 23,
     backgroundColor: Palette.brandGreen,
     alignItems: 'center',
     justifyContent: 'center',
+    shadowColor: '#000000',
+    shadowOffset: { width: 0, height: 6 },
+    shadowOpacity: 0.42,
+    shadowRadius: 10,
+    elevation: 8,
   },
   textWrap: {
     marginTop: Spacing.sm,
-    gap: 2,
+    gap: 3,
   },
   centerText: {
     alignItems: 'center',
@@ -139,7 +142,7 @@ const styles = StyleSheet.create({
     lineHeight: 17,
   },
   subtitle: {
-    fontFamily: FontFamily.medium,
+    fontFamily: FontFamily.regular,
     fontSize: 11.5,
     lineHeight: 16,
   },

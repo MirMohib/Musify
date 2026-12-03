@@ -11,7 +11,12 @@ import { ProfileAvatar } from '@/components/ProfileAvatar';
 import { ProfileDrawer } from '@/components/ProfileDrawer';
 import { SleepTimerSheet } from '@/components/SleepTimerSheet';
 import { SongTile } from '@/components/SongTile';
+import { DesktopRightPanel } from '@/components/desktop/DesktopRightPanel';
+import { DesktopSidebar } from '@/components/desktop/DesktopSidebar';
+import { DesktopTopBar } from '@/components/desktop/DesktopTopBar';
+import { DesktopTrackTable } from '@/components/desktop/DesktopTrackTable';
 import { useAppUpdateStore } from '@/store/useAppUpdateStore';
+import { useDesktopUiStore } from '@/store/useDesktopUiStore';
 import { useDownloadStore } from '@/store/useDownloadStore';
 import { useLibraryStore } from '@/store/useLibraryStore';
 import { usePlayerStore } from '@/store/usePlayerStore';
@@ -29,7 +34,13 @@ jest.mock('expo-file-system', () => ({
 }));
 
 jest.mock('expo-router', () => ({
-  useRouter: () => ({ push: jest.fn(), replace: jest.fn(), back: jest.fn() }),
+  useRouter: () => ({
+    push: jest.fn(),
+    replace: jest.fn(),
+    back: jest.fn(),
+    canGoBack: () => false,
+  }),
+  usePathname: () => '/',
 }));
 
 jest.mock('expo-image', () => {
@@ -289,5 +300,57 @@ describe('UI components', () => {
       <PlaylistCollageArtwork tracks={collageTracks} size={64} />
     );
     expect(toJSON()).toBeTruthy();
+  });
+
+  it('renders minimal DesktopTopBar, collapsible DesktopSidebar rail, DesktopRightPanel, and DesktopTrackTable', async () => {
+    useDesktopUiStore.setState({
+      sidebarCollapsed: false,
+      rightPanelOpen: true,
+      rightPanelTab: 'now-playing',
+      desktopSearchQuery: '',
+    });
+
+    const topBar = await render(<DesktopTopBar />);
+    const searchInput = topBar.getByPlaceholderText('What do you want to play?');
+    expect(searchInput).toBeTruthy();
+    await fireEvent.changeText(searchInput, 'Kaavish');
+    expect(useDesktopUiStore.getState().desktopSearchQuery).toBe('Kaavish');
+
+    const sidebar = await render(<DesktopSidebar />);
+    expect(sidebar.getByText('Your Library')).toBeTruthy();
+    await fireEvent.press(sidebar.getByLabelText('Collapse Your Library'));
+    expect(useDesktopUiStore.getState().sidebarCollapsed).toBe(true);
+    await sidebar.rerender(<DesktopSidebar />);
+    expect(sidebar.queryByText('Your Library')).toBeNull();
+    expect(sidebar.getByLabelText('Expand Your Library')).toBeTruthy();
+
+    const rightPanel = await render(
+      <SafeAreaProvider initialMetrics={TEST_METRICS}>
+        <DesktopRightPanel />
+      </SafeAreaProvider>
+    );
+    expect(rightPanel.getByText('Solar Echoes')).toBeTruthy();
+    await fireEvent.press(rightPanel.getByLabelText('Hide Now Playing view'));
+    expect(useDesktopUiStore.getState().rightPanelOpen).toBe(false);
+    await rightPanel.rerender(
+      <SafeAreaProvider initialMetrics={TEST_METRICS}>
+        <DesktopRightPanel />
+      </SafeAreaProvider>
+    );
+    expect(rightPanel.getByLabelText('Show Now Playing panel')).toBeTruthy();
+
+    const onPlayTrack = jest.fn();
+    const table = await render(
+      <DesktopTrackTable
+        tracks={[
+          { ...SAMPLE_TRACK, id: 'archive:row-1', title: 'Tairay Naam', artist: 'Kaavish' },
+        ]}
+        contextTitle="Liked Songs"
+        onPlayTrack={onPlayTrack}
+      />
+    );
+    expect(table.getByText('Tairay Naam')).toBeTruthy();
+    await fireEvent.press(table.getByLabelText('Play Tairay Naam by Kaavish'));
+    expect(onPlayTrack).toHaveBeenCalledTimes(1);
   });
 });

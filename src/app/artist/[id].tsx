@@ -13,16 +13,20 @@ import {
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { DockedMiniPlayerFooter } from '@/components/DockedMiniPlayerFooter';
+import { PlaylistCard } from '@/components/PlaylistCard';
 import { PlaylistCollageArtwork } from '@/components/PlaylistCollageArtwork';
 import { SongTile } from '@/components/SongTile';
 import { TrackArtwork } from '@/components/TrackArtwork';
-import { FontFamily, Palette, Radii, Spacing } from '@/constants/theme';
+import { DesktopTrackTable } from '@/components/desktop/DesktopTrackTable';
+import { FontFamily, Palette, Radii, Shadows, Spacing } from '@/constants/theme';
+import { useIsDesktop } from '@/hooks/useIsDesktop';
 import { isMeaningfulAlbumName } from '@/services/recommendations/listeningRecommendations';
 import { filterVisibleTracks, searchAllSources } from '@/services/sources/sourceRegistry';
 import { useLibraryStore } from '@/store/useLibraryStore';
 import { usePlayerStore } from '@/store/usePlayerStore';
 import { useAppTheme, useSettingsStore } from '@/store/useSettingsStore';
 import type { Track } from '@/types/music';
+import { buildDynamicPlayerGradient } from '@/utils/colorUtils';
 
 function safeDecodeParam(value?: string): string {
   if (!value) return '';
@@ -38,6 +42,7 @@ export default function ArtistScreen() {
   const router = useRouter();
   const insets = useSafeAreaInsets();
   const theme = useAppTheme();
+  const { isDesktop } = useIsDesktop();
   const offlineOnly = useSettingsStore((s) => s.settings.offlineOnly);
   const explicitContent = useSettingsStore((s) => s.settings.explicitContent);
 
@@ -196,8 +201,175 @@ export default function ArtistScreen() {
     if (popularTracks.length === 0) return;
     if (!shuffle) toggleShuffle();
     const randomIndex = Math.floor(Math.random() * popularTracks.length);
-    playTrack(popularTracks[randomIndex], popularTracks, artistName);
+    void playTrack(popularTracks[randomIndex], popularTracks, artistName);
   };
+
+  if (isDesktop) {
+    const heroGradTop = buildDynamicPlayerGradient(
+      heroTrack?.dominantColor || '#404040',
+      '#303030',
+      '#121212'
+    ).top;
+    const heroTitleSize = artistName.length > 22 ? 44 : 64;
+
+    return (
+      <View style={[styles.root, { backgroundColor: '#121212' }]}>
+        <ScrollView
+          contentContainerStyle={{ paddingBottom: 36 }}
+          showsVerticalScrollIndicator={false}
+        >
+          <LinearGradient
+            colors={[heroGradTop, 'rgba(26,26,26,0.9)', '#121212']}
+            locations={[0, 0.62, 1]}
+            style={styles.desktopHeroGrad}
+          >
+            <View style={styles.desktopHeroRow}>
+              <View style={Shadows.artwork}>
+                <TrackArtwork
+                  artworkUrl={heroTrack?.artworkUrl}
+                  localArtworkUri={heroTrack?.localArtworkUri}
+                  dominantColor={heroTrack?.dominantColor}
+                  size={184}
+                  circular
+                />
+              </View>
+
+              <View style={styles.desktopHeroMeta}>
+                <Text style={styles.desktopEyebrow}>Artist</Text>
+                <Text
+                  style={[
+                    styles.desktopHeroTitle,
+                    { fontSize: heroTitleSize, lineHeight: heroTitleSize + 8 },
+                  ]}
+                  numberOfLines={2}
+                >
+                  {artistName}
+                </Text>
+                <Text style={styles.desktopStatsMuted}>
+                  {artistTracks.length} {artistTracks.length === 1 ? 'track' : 'tracks'} in catalog
+                </Text>
+              </View>
+            </View>
+
+            <View style={styles.desktopActionRow}>
+              <Pressable
+                onPress={() =>
+                  isArtistPlaying
+                    ? void togglePlayPause()
+                    : popularTracks[0] && void playTrack(popularTracks[0], popularTracks, artistName)
+                }
+                style={({ hovered, pressed }: { hovered?: boolean; pressed: boolean }) => [
+                  styles.playCircle,
+                  hovered && { transform: [{ scale: 1.04 }], backgroundColor: '#3BE477' },
+                  pressed && { opacity: 0.9 },
+                ]}
+              >
+                <Ionicons
+                  name={isArtistPlaying ? 'pause' : 'play'}
+                  size={26}
+                  color="#000000"
+                  style={!isArtistPlaying ? { marginLeft: 2 } : undefined}
+                />
+              </Pressable>
+
+              <Pressable onPress={handleShufflePlay} hitSlop={8}>
+                <Ionicons
+                  name="shuffle"
+                  size={26}
+                  color={shuffle ? Palette.brandGreen : '#B3B3B3'}
+                />
+              </Pressable>
+
+              <Pressable
+                onPress={() => void toggleFollowArtist(artistName)}
+                style={({ hovered }: { hovered?: boolean }) => [
+                  styles.desktopFollowPill,
+                  hovered && { borderColor: Palette.white },
+                ]}
+              >
+                <Text style={styles.desktopFollowPillText}>
+                  {following ? 'Following' : 'Follow'}
+                </Text>
+              </Pressable>
+            </View>
+          </LinearGradient>
+
+          <View style={styles.desktopSectionHeader}>
+            <Text style={styles.desktopSectionTitle}>Popular</Text>
+            {loading && <ActivityIndicator size="small" color={Palette.brandGreen} />}
+          </View>
+
+          {popularTracks.length === 0 && !loading ? (
+            <Text style={[styles.emptyText, { color: '#B3B3B3' }]}>
+              No tracks found for {artistName}.
+            </Text>
+          ) : (
+            <>
+              <DesktopTrackTable
+                tracks={displayedPopularTracks}
+                contextTitle={artistName}
+                showHeader={false}
+                showMetaColumn
+                metaColumnHeader="Source"
+                onPlayTrack={(track) => void playTrack(track, popularTracks, artistName)}
+              />
+
+              {popularTracks.length > 5 && (
+                <Pressable
+                  onPress={() => setShowAllTracks((prev) => !prev)}
+                  style={styles.desktopSeeMoreBtn}
+                >
+                  {({ hovered }: { hovered?: boolean }) => (
+                    <Text
+                      style={[
+                        styles.desktopSeeMoreText,
+                        hovered && { color: Palette.white },
+                      ]}
+                    >
+                      {showAllTracks ? 'Show less' : 'See more'}
+                    </Text>
+                  )}
+                </Pressable>
+              )}
+            </>
+          )}
+
+          {artistAlbums.length > 0 && (
+            <View style={{ marginTop: 28 }}>
+              <Text style={[styles.desktopSectionTitle, { paddingHorizontal: 24, marginBottom: 12 }]}>
+                Discography
+              </Text>
+              <ScrollView
+                horizontal
+                showsHorizontalScrollIndicator={false}
+                contentContainerStyle={{ paddingHorizontal: 14 }}
+              >
+                {artistAlbums.map((alb) => (
+                  <PlaylistCard
+                    key={alb.id}
+                    title={alb.title}
+                    subtitle={
+                      alb.isCollection
+                        ? `${alb.tracks.length} tracks • Collection`
+                        : `${alb.year ?? 'Release'} • Album`
+                    }
+                    artworkUrl={alb.artworkUrl}
+                    size={156}
+                    onPress={() =>
+                      router.push({
+                        pathname: '/album/[id]',
+                        params: { id: alb.id, title: alb.title, artist: artistName },
+                      })
+                    }
+                  />
+                ))}
+              </ScrollView>
+            </View>
+          )}
+        </ScrollView>
+      </View>
+    );
+  }
 
   return (
     <View style={[styles.root, { backgroundColor: theme.background }]}>
@@ -377,6 +549,84 @@ const styles = StyleSheet.create({
   root: {
     flex: 1,
   },
+  desktopHeroGrad: {
+    paddingHorizontal: 24,
+    paddingTop: 28,
+    paddingBottom: 18,
+  },
+  desktopHeroRow: {
+    flexDirection: 'row',
+    alignItems: 'flex-end',
+    gap: 24,
+    paddingBottom: 24,
+  },
+  desktopHeroMeta: {
+    flex: 1,
+    minWidth: 0,
+    gap: 6,
+  },
+  desktopEyebrow: {
+    fontFamily: FontFamily.medium,
+    fontSize: 13.5,
+    color: Palette.white,
+  },
+  desktopHeroTitle: {
+    fontFamily: FontFamily.bold,
+    color: Palette.white,
+    letterSpacing: -1.6,
+  },
+  desktopStatsMuted: {
+    fontFamily: FontFamily.regular,
+    fontSize: 14,
+    color: 'rgba(255,255,255,0.75)',
+    marginTop: 2,
+  },
+  desktopActionRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 22,
+    paddingVertical: 10,
+  },
+  desktopFollowPill: {
+    paddingHorizontal: 16,
+    height: 32,
+    borderRadius: Radii.full,
+    borderWidth: 1,
+    borderColor: '#727272',
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  desktopFollowPillText: {
+    fontFamily: FontFamily.bold,
+    fontSize: 13,
+    color: Palette.white,
+  },
+  desktopSectionHeader: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    paddingHorizontal: 24,
+    marginTop: 12,
+    marginBottom: 8,
+  },
+  desktopSectionTitle: {
+    fontFamily: FontFamily.bold,
+    fontSize: 22,
+    color: Palette.white,
+    letterSpacing: -0.4,
+  },
+  desktopSeeMoreBtn: {
+    alignSelf: 'flex-start',
+    marginLeft: 40,
+    marginTop: 10,
+    paddingVertical: 4,
+  },
+  desktopSeeMoreText: {
+    fontFamily: FontFamily.bold,
+    fontSize: 13,
+    color: '#B3B3B3',
+  },
+
   hero: {
     paddingHorizontal: Spacing.lg,
     paddingBottom: Spacing.md,

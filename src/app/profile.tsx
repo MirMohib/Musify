@@ -1,7 +1,7 @@
 import { Ionicons } from '@expo/vector-icons';
 import { LinearGradient } from 'expo-linear-gradient';
 import { useRouter } from 'expo-router';
-import React, { useState } from 'react';
+import React, { useMemo, useState } from 'react';
 import {
   Alert,
   Modal,
@@ -15,9 +15,13 @@ import {
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { DockedMiniPlayerFooter } from '@/components/DockedMiniPlayerFooter';
+import { PlaylistCard } from '@/components/PlaylistCard';
 import { pickProfileAvatarUri, ProfileAvatar } from '@/components/ProfileAvatar';
 import { TrackArtwork } from '@/components/TrackArtwork';
-import { FontFamily, Palette, Radii, Spacing } from '@/constants/theme';
+import { DesktopTrackTable } from '@/components/desktop/DesktopTrackTable';
+import { FontFamily, Palette, Radii, Shadows, Spacing } from '@/constants/theme';
+import { useIsDesktop } from '@/hooks/useIsDesktop';
+import { isMeaningfulArtistName } from '@/services/recommendations/listeningRecommendations';
 import {
   exportLibraryBackup,
   importLibraryBackupFromFile,
@@ -25,12 +29,14 @@ import {
 import { useAuthStore } from '@/store/useAuthStore';
 import { useLibraryStore } from '@/store/useLibraryStore';
 import { useAppTheme, useSettingsStore } from '@/store/useSettingsStore';
+import type { Track } from '@/types/music';
 import { hexWithAlpha } from '@/utils/format';
 
 export default function ProfileScreen() {
   const router = useRouter();
   const insets = useSafeAreaInsets();
   const theme = useAppTheme();
+  const { isDesktop } = useIsDesktop();
   const profile = useSettingsStore((s) => s.profile);
   const updateProfile = useSettingsStore((s) => s.updateProfile);
   const authUser = useAuthStore((s) => s.user);
@@ -42,12 +48,67 @@ export default function ProfileScreen() {
   const refreshDiscovery = useLibraryStore((s) => s.refreshDiscovery);
   const playlists = useLibraryStore((s) => s.playlists);
   const likedTrackIds = useLibraryStore((s) => s.likedTrackIds);
+  const followedArtists = useLibraryStore((s) => s.followedArtists);
   const recentlyPlayedIds = useLibraryStore((s) => s.recentlyPlayedIds);
+  const playCountsByTrackId = useLibraryStore((s) => s.playCountsByTrackId);
   const tracksById = useLibraryStore((s) => s.tracksById);
 
   const [editing, setEditing] = useState(false);
   const [draftName, setDraftName] = useState(profile.name);
   const [busyBackup, setBusyBackup] = useState(false);
+
+  const topTracks = useMemo<Track[]>(() => {
+    const recent = recentlyPlayedIds
+      .map((id) => tracksById[id])
+      .filter((t): t is Track => Boolean(t));
+    if (recent.length > 0) {
+      return [...recent]
+        .sort((a, b) => (playCountsByTrackId[b.id] ?? 0) - (playCountsByTrackId[a.id] ?? 0))
+        .slice(0, 5);
+    }
+    return likedTrackIds
+      .map((id) => tracksById[id])
+      .filter((t): t is Track => Boolean(t))
+      .slice(0, 5);
+  }, [recentlyPlayedIds, likedTrackIds, tracksById, playCountsByTrackId]);
+
+  const topArtists = useMemo(() => {
+    const allTracks = Object.values(tracksById);
+    const map = new Map<
+      string,
+      { id: string; name: string; artworkUrl?: string; localArtworkUri?: string; color?: string }
+    >();
+
+    for (const followed of followedArtists) {
+      const key = followed.trim().toLowerCase();
+      if (!key || map.has(key)) continue;
+      const sample =
+        allTracks.find((t) => t.artist?.trim().toLowerCase() === key) ??
+        allTracks.find((t) => t.artist?.toLowerCase().includes(key));
+      map.set(key, {
+        id: sample?.artistId || followed,
+        name: followed,
+        artworkUrl: sample?.artworkUrl,
+        localArtworkUri: sample?.localArtworkUri,
+        color: sample?.dominantColor,
+      });
+    }
+
+    for (const t of topTracks) {
+      if (!isMeaningfulArtistName(t.artist)) continue;
+      const key = t.artist.trim().toLowerCase();
+      if (map.has(key)) continue;
+      map.set(key, {
+        id: t.artistId || t.artist,
+        name: t.artist,
+        artworkUrl: t.artworkUrl,
+        localArtworkUri: t.localArtworkUri,
+        color: t.dominantColor,
+      });
+    }
+
+    return Array.from(map.values()).slice(0, 8);
+  }, [followedArtists, topTracks, tracksById]);
 
   const handlePickPhoto = async () => {
     const uri = await pickProfileAvatarUri();
@@ -100,6 +161,308 @@ export default function ProfileScreen() {
       setBusyBackup(false);
     }
   };
+
+  const editModal = (
+    <Modal visible={editing} transparent animationType="fade" onRequestClose={() => setEditing(false)}>
+      <View style={styles.modalBackdrop}>
+        <View
+          style={[
+            styles.modalCard,
+            { backgroundColor: isDesktop ? '#282828' : theme.surfaceElevated },
+          ]}
+        >
+          <Text style={[styles.modalTitle, { color: Palette.white }]}>Profile details</Text>
+          <TextInput
+            value={draftName}
+            onChangeText={setDraftName}
+            placeholder="Display name"
+            placeholderTextColor="#8E8E8E"
+            style={[
+              styles.modalInput,
+              {
+                color: Palette.white,
+                backgroundColor: isDesktop ? '#3E3E3E' : theme.surfaceInput,
+              },
+            ]}
+          />
+          <Pressable onPress={handlePickPhoto} style={styles.removePhotoRow}>
+            <Ionicons name="camera-outline" size={16} color="#B3B3B3" />
+            <Text style={[styles.removePhotoText, { color: Palette.white }]}>
+              Choose profile photo
+            </Text>
+          </Pressable>
+          {Boolean(profile.avatarUri) && (
+            <Pressable
+              onPress={async () => {
+                await updateProfile({ avatarUri: undefined });
+                setEditing(false);
+              }}
+              style={styles.removePhotoRow}
+            >
+              <Ionicons name="trash-outline" size={16} color="#B3B3B3" />
+              <Text style={[styles.removePhotoText, { color: '#B3B3B3' }]}>
+                Remove profile photo
+              </Text>
+            </Pressable>
+          )}
+          <View style={styles.modalBtns}>
+            <Pressable onPress={() => setEditing(false)}>
+              <Text style={[styles.modalCancel, { color: '#B3B3B3' }]}>Cancel</Text>
+            </Pressable>
+            <Pressable
+              onPress={async () => {
+                if (draftName.trim()) {
+                  await updateProfile({ name: draftName.trim() });
+                }
+                setEditing(false);
+              }}
+              style={[
+                styles.modalSave,
+                isDesktop && { backgroundColor: Palette.white },
+              ]}
+            >
+              <Text style={styles.modalSaveText}>Save</Text>
+            </Pressable>
+          </View>
+        </View>
+      </View>
+    </Modal>
+  );
+
+  // Minimal Spotify Desktop Profile View (Screenshot 7)
+  if (isDesktop) {
+    return (
+      <View style={[styles.root, { backgroundColor: '#121212' }]}>
+        <ScrollView
+          contentContainerStyle={{ paddingBottom: 40 }}
+          showsVerticalScrollIndicator={false}
+        >
+          {/* Charcoal Gradient Header */}
+          <LinearGradient
+            colors={['#535353', '#2A2A2A', '#181818']}
+            locations={[0, 0.72, 1]}
+            style={styles.desktopHero}
+          >
+            <View style={styles.desktopHeroRow}>
+              <View style={Shadows.artwork}>
+                <ProfileAvatar
+                  size={192}
+                  onPress={handlePickPhoto}
+                  accessibilityLabel="Change profile photo"
+                />
+              </View>
+
+              <View style={styles.desktopMetaCol}>
+                <Text style={styles.desktopOverline}>Profile</Text>
+                <Pressable
+                  onPress={() => {
+                    setDraftName(profile.name);
+                    setEditing(true);
+                  }}
+                >
+                  <Text style={styles.desktopName} numberOfLines={1}>
+                    {profile.name}
+                  </Text>
+                </Pressable>
+                <Text style={styles.desktopSubStats}>
+                  {playlists.length} Public {playlists.length === 1 ? 'Playlist' : 'Playlists'} •{' '}
+                  <Text style={{ color: Palette.white, fontFamily: FontFamily.bold }}>
+                    {followedArtists.length} Following
+                  </Text>
+                  {likedTrackIds.length > 0 ? ` • ${likedTrackIds.length} Liked` : ''}
+                </Text>
+              </View>
+            </View>
+          </LinearGradient>
+
+          {/* Minimal Action Icons Row (Gear + Three Dots — Screenshot 7) */}
+          <View style={styles.desktopActionStrip}>
+            <Pressable
+              onPress={() => router.push('/settings')}
+              hitSlop={8}
+              accessibilityLabel="Settings"
+            >
+              {({ hovered }: { hovered?: boolean }) => (
+                <Ionicons
+                  name="settings-outline"
+                  size={24}
+                  color={hovered ? Palette.white : '#B3B3B3'}
+                />
+              )}
+            </Pressable>
+
+            <Pressable
+              onPress={() => {
+                setDraftName(profile.name);
+                setEditing(true);
+              }}
+              hitSlop={8}
+              accessibilityLabel="Edit profile"
+            >
+              {({ hovered }: { hovered?: boolean }) => (
+                <Ionicons
+                  name="ellipsis-horizontal"
+                  size={24}
+                  color={hovered ? Palette.white : '#B3B3B3'}
+                />
+              )}
+            </Pressable>
+          </View>
+
+          {/* Top Artists This Month */}
+          {topArtists.length > 0 && (
+            <View style={styles.desktopSection}>
+              <View style={styles.desktopSectionHead}>
+                <Text style={styles.desktopSectionTitle}>Top artists this month</Text>
+                <Text style={styles.desktopPrivateNote}>Only visible to you</Text>
+              </View>
+              <ScrollView
+                horizontal
+                showsHorizontalScrollIndicator={false}
+                contentContainerStyle={{ paddingHorizontal: 14 }}
+              >
+                {topArtists.map((artist) => (
+                  <PlaylistCard
+                    key={artist.id}
+                    title={artist.name}
+                    subtitle="Artist"
+                    artworkUrl={artist.artworkUrl}
+                    localArtworkUri={artist.localArtworkUri}
+                    dominantColor={artist.color}
+                    size={156}
+                    circular
+                    onPress={() =>
+                      router.push({
+                        pathname: '/artist/[id]',
+                        params: { id: artist.id, name: artist.name },
+                      })
+                    }
+                  />
+                ))}
+              </ScrollView>
+            </View>
+          )}
+
+          {/* Top Tracks This Month */}
+          {topTracks.length > 0 && (
+            <View style={styles.desktopSection}>
+              <View style={styles.desktopSectionHead}>
+                <Text style={styles.desktopSectionTitle}>Top tracks this month</Text>
+                <Text style={styles.desktopPrivateNote}>Only visible to you</Text>
+              </View>
+              <DesktopTrackTable
+                tracks={topTracks}
+                contextTitle="Top tracks this month"
+                showHeader={false}
+                showMetaColumn={false}
+              />
+            </View>
+          )}
+
+          {/* Public Playlists Shelf */}
+          <View style={styles.desktopSection}>
+            <View style={styles.desktopSectionHead}>
+              <Text style={styles.desktopSectionTitle}>Public Playlists</Text>
+            </View>
+            {playlists.length === 0 ? (
+              <Text style={styles.desktopEmptyHint}>
+                No playlists created yet. Click + Create in Your Library to start one.
+              </Text>
+            ) : (
+              <ScrollView
+                horizontal
+                showsHorizontalScrollIndicator={false}
+                contentContainerStyle={{ paddingHorizontal: 14 }}
+              >
+                {playlists.map((pl) => {
+                  const first = pl.trackIds[0] ? tracksById[pl.trackIds[0]] : undefined;
+                  return (
+                    <PlaylistCard
+                      key={pl.id}
+                      title={pl.name}
+                      subtitle={`By ${profile.name}`}
+                      artworkUrl={pl.artworkUrl ?? first?.artworkUrl}
+                      localArtworkUri={first?.localArtworkUri}
+                      size={156}
+                      onPress={() => router.push(`/playlist/${encodeURIComponent(pl.id)}`)}
+                    />
+                  );
+                })}
+              </ScrollView>
+            )}
+          </View>
+
+          {/* Compact Minimal Cloud & Backup Footer Row */}
+          <View style={styles.desktopFooterRow}>
+            <View style={{ flex: 1 }}>
+              <Text style={styles.desktopFooterHeading}>
+                {authUser ? `Signed in as ${authUser.email}` : 'Cloud Sync & Library Backup'}
+              </Text>
+              <Text style={styles.desktopFooterSub}>
+                {authUser
+                  ? isSyncing
+                    ? 'Syncing library...'
+                    : lastSyncedAt
+                      ? `Synced · Portable JSON backups also supported`
+                      : 'Cloud sync enabled'
+                  : 'Sign in to sync across devices or export a portable JSON backup.'}
+              </Text>
+            </View>
+
+            <View style={styles.desktopFooterBtns}>
+              {authUser ? (
+                <Pressable
+                  onPress={() => void syncNow()}
+                  style={({ hovered }: { hovered?: boolean }) => [
+                    styles.desktopOutlinePill,
+                    hovered && { borderColor: Palette.white },
+                  ]}
+                >
+                  <Text style={styles.desktopOutlinePillText}>
+                    {isSyncing ? 'Syncing...' : 'Sync now'}
+                  </Text>
+                </Pressable>
+              ) : (
+                <Pressable
+                  onPress={() => router.push('/auth' as never)}
+                  style={({ hovered }: { hovered?: boolean }) => [
+                    styles.desktopOutlinePill,
+                    hovered && { borderColor: Palette.white },
+                  ]}
+                >
+                  <Text style={styles.desktopOutlinePillText}>Sign in</Text>
+                </Pressable>
+              )}
+
+              <Pressable
+                onPress={handleExportBackup}
+                disabled={busyBackup}
+                style={({ hovered }: { hovered?: boolean }) => [
+                  styles.desktopOutlinePill,
+                  hovered && { borderColor: Palette.white },
+                ]}
+              >
+                <Text style={styles.desktopOutlinePillText}>Export backup</Text>
+              </Pressable>
+
+              <Pressable
+                onPress={handleRestoreBackup}
+                disabled={busyBackup}
+                style={({ hovered }: { hovered?: boolean }) => [
+                  styles.desktopOutlinePill,
+                  hovered && { borderColor: Palette.white },
+                ]}
+              >
+                <Text style={styles.desktopOutlinePillText}>Restore</Text>
+              </Pressable>
+            </View>
+          </View>
+        </ScrollView>
+
+        {editModal}
+      </View>
+    );
+  }
 
   return (
     <View style={[styles.root, { backgroundColor: theme.background }]}>
@@ -337,56 +700,124 @@ export default function ProfileScreen() {
 
       <DockedMiniPlayerFooter />
 
-      <Modal visible={editing} transparent animationType="fade" onRequestClose={() => setEditing(false)}>
-        <View style={styles.modalBackdrop}>
-          <View style={[styles.modalCard, { backgroundColor: theme.surfaceElevated }]}>
-            <Text style={[styles.modalTitle, { color: theme.text }]}>Edit Profile</Text>
-            <TextInput
-              value={draftName}
-              onChangeText={setDraftName}
-              placeholder="Display name"
-              placeholderTextColor={theme.textMuted}
-              style={[styles.modalInput, { color: theme.text, backgroundColor: theme.surfaceInput }]}
-            />
-            {Boolean(profile.avatarUri) && (
-              <Pressable
-                onPress={async () => {
-                  await updateProfile({ avatarUri: undefined });
-                  setEditing(false);
-                }}
-                style={styles.removePhotoRow}
-              >
-                <Ionicons name="trash-outline" size={16} color={theme.textSecondary} />
-                <Text style={[styles.removePhotoText, { color: theme.textSecondary }]}>
-                  Remove profile photo
-                </Text>
-              </Pressable>
-            )}
-            <View style={styles.modalBtns}>
-              <Pressable onPress={() => setEditing(false)}>
-                <Text style={[styles.modalCancel, { color: theme.textSecondary }]}>Cancel</Text>
-              </Pressable>
-              <Pressable
-                onPress={async () => {
-                  if (draftName.trim()) {
-                    await updateProfile({ name: draftName.trim() });
-                  }
-                  setEditing(false);
-                }}
-                style={styles.modalSave}
-              >
-                <Text style={styles.modalSaveText}>Save</Text>
-              </Pressable>
-            </View>
-          </View>
-        </View>
-      </Modal>
+      {editModal}
     </View>
   );
 }
 
 const styles = StyleSheet.create({
   root: { flex: 1 },
+
+  /* Minimal Desktop Profile Styles (Screenshot 7) */
+  desktopHero: {
+    paddingHorizontal: 24,
+    paddingTop: 32,
+    paddingBottom: 24,
+  },
+  desktopHeroRow: {
+    flexDirection: 'row',
+    alignItems: 'flex-end',
+    gap: 24,
+  },
+  desktopMetaCol: {
+    flex: 1,
+    minWidth: 0,
+    paddingBottom: 4,
+  },
+  desktopOverline: {
+    fontFamily: FontFamily.semiBold,
+    fontSize: 13.5,
+    color: Palette.white,
+    marginBottom: 4,
+  },
+  desktopName: {
+    fontFamily: FontFamily.bold,
+    fontSize: 64,
+    lineHeight: 72,
+    color: Palette.white,
+    letterSpacing: -2,
+  },
+  desktopSubStats: {
+    fontFamily: FontFamily.regular,
+    fontSize: 14,
+    color: 'rgba(255,255,255,0.75)',
+    marginTop: 10,
+  },
+  desktopActionStrip: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 22,
+    paddingHorizontal: 24,
+    paddingVertical: 20,
+  },
+  desktopSection: {
+    marginBottom: 28,
+  },
+  desktopSectionHead: {
+    paddingHorizontal: 24,
+    marginBottom: 12,
+    gap: 2,
+  },
+  desktopSectionTitle: {
+    fontFamily: FontFamily.bold,
+    fontSize: 22,
+    color: Palette.white,
+    letterSpacing: -0.4,
+  },
+  desktopPrivateNote: {
+    fontFamily: FontFamily.regular,
+    fontSize: 13,
+    color: '#B3B3B3',
+  },
+  desktopEmptyHint: {
+    fontFamily: FontFamily.regular,
+    fontSize: 13.5,
+    color: '#B3B3B3',
+    paddingHorizontal: 24,
+  },
+  desktopFooterRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    flexWrap: 'wrap',
+    gap: 16,
+    marginHorizontal: 24,
+    paddingTop: 20,
+    borderTopWidth: 1,
+    borderTopColor: 'rgba(255,255,255,0.08)',
+  },
+  desktopFooterHeading: {
+    fontFamily: FontFamily.bold,
+    fontSize: 14.5,
+    color: Palette.white,
+  },
+  desktopFooterSub: {
+    fontFamily: FontFamily.regular,
+    fontSize: 13,
+    color: '#B3B3B3',
+    marginTop: 2,
+  },
+  desktopFooterBtns: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 10,
+  },
+  desktopOutlinePill: {
+    height: 34,
+    paddingHorizontal: 16,
+    borderRadius: Radii.full,
+    borderWidth: 1,
+    borderColor: '#727272',
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  desktopOutlinePillText: {
+    fontFamily: FontFamily.bold,
+    fontSize: 13,
+    color: Palette.white,
+  },
+
+  /* Mobile Profile Styles */
   hero: {
     paddingHorizontal: Spacing.lg,
     paddingBottom: Spacing.xl,
@@ -546,10 +977,13 @@ const styles = StyleSheet.create({
     flex: 1,
     backgroundColor: 'rgba(0,0,0,0.72)',
     justifyContent: 'center',
+    alignItems: 'center',
     padding: Spacing.xl,
   },
   modalCard: {
-    borderRadius: Radii.xl,
+    width: '100%',
+    maxWidth: 440,
+    borderRadius: 8,
     padding: Spacing.xl,
   },
   modalTitle: {
@@ -558,8 +992,8 @@ const styles = StyleSheet.create({
     marginBottom: Spacing.md,
   },
   modalInput: {
-    height: 46,
-    borderRadius: Radii.md,
+    height: 44,
+    borderRadius: 4,
     paddingHorizontal: Spacing.md,
     fontFamily: FontFamily.medium,
   },
@@ -587,12 +1021,12 @@ const styles = StyleSheet.create({
   },
   modalSave: {
     backgroundColor: Palette.brandGreen,
-    paddingHorizontal: 20,
+    paddingHorizontal: 22,
     paddingVertical: 9,
     borderRadius: Radii.pill,
   },
   modalSaveText: {
     fontFamily: FontFamily.bold,
-    color: '#121212',
+    color: '#000000',
   },
 });

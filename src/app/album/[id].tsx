@@ -16,7 +16,9 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { DockedMiniPlayerFooter } from '@/components/DockedMiniPlayerFooter';
 import { SongTile } from '@/components/SongTile';
 import { TrackArtwork } from '@/components/TrackArtwork';
+import { DesktopTrackTable } from '@/components/desktop/DesktopTrackTable';
 import { FontFamily, Palette, Radii, Shadows, Spacing } from '@/constants/theme';
+import { useIsDesktop } from '@/hooks/useIsDesktop';
 import { isMeaningfulAlbumName } from '@/services/recommendations/listeningRecommendations';
 import { filterVisibleTracks, isTrackDownloadable, searchAllSources } from '@/services/sources/sourceRegistry';
 import { useDownloadStore } from '@/store/useDownloadStore';
@@ -24,6 +26,7 @@ import { useLibraryStore } from '@/store/useLibraryStore';
 import { usePlayerStore } from '@/store/usePlayerStore';
 import { useAppTheme, useSettingsStore } from '@/store/useSettingsStore';
 import type { Track } from '@/types/music';
+import { buildDynamicPlayerGradient } from '@/utils/colorUtils';
 
 function safeDecodeParam(value?: string): string {
   if (!value) return '';
@@ -43,6 +46,7 @@ export default function AlbumScreen() {
   const router = useRouter();
   const insets = useSafeAreaInsets();
   const theme = useAppTheme();
+  const { isDesktop } = useIsDesktop();
   const offlineOnly = useSettingsStore((s) => s.settings.offlineOnly);
   const explicitContent = useSettingsStore((s) => s.settings.explicitContent);
 
@@ -58,6 +62,8 @@ export default function AlbumScreen() {
 
   const currentTrack = usePlayerStore((s) => s.currentTrack);
   const isPlaying = usePlayerStore((s) => s.isPlaying);
+  const shuffle = usePlayerStore((s) => s.shuffle);
+  const toggleShuffle = usePlayerStore((s) => s.toggleShuffle);
   const playTrack = usePlayerStore((s) => s.playTrack);
   const togglePlayPause = usePlayerStore((s) => s.togglePlayPause);
 
@@ -130,6 +136,10 @@ export default function AlbumScreen() {
   const artistName = decodedArtist || firstTrack?.artist || 'Various Artists';
   const artistId = firstTrack?.artistId || artistName;
   const dominantColor = firstTrack?.dominantColor || theme.surfaceElevated;
+  const totalMin = Math.max(
+    1,
+    Math.round(tracks.reduce((acc, t) => acc + (t.durationMs || 0), 0) / 60000)
+  );
 
   const isAlbumPlaying = isPlaying && tracks.some((t) => t.id === currentTrack?.id);
   const allLiked = tracks.length > 0 && tracks.every((t) => likedTrackIds.includes(t.id));
@@ -163,6 +173,166 @@ export default function AlbumScreen() {
       downloadTrack(track).catch(() => {});
     }
   };
+
+  if (isDesktop) {
+    const heroGradTop = buildDynamicPlayerGradient(
+      firstTrack?.dominantColor || '#4A3838',
+      '#382828',
+      '#121212'
+    ).top;
+    const heroTitleSize = albumTitle.length > 24 ? 38 : albumTitle.length > 15 ? 50 : 62;
+
+    return (
+      <View style={[styles.root, { backgroundColor: '#121212' }]}>
+        <ScrollView
+          contentContainerStyle={{ paddingBottom: 36 }}
+          showsVerticalScrollIndicator={false}
+        >
+          <LinearGradient
+            colors={[heroGradTop, 'rgba(28,24,24,0.9)', '#121212']}
+            locations={[0, 0.62, 1]}
+            style={styles.desktopHeroGrad}
+          >
+            <View style={styles.desktopHeroRow}>
+              <View style={Shadows.artwork}>
+                <TrackArtwork
+                  artworkUrl={firstTrack?.artworkUrl}
+                  localArtworkUri={firstTrack?.localArtworkUri}
+                  dominantColor={dominantColor}
+                  size={192}
+                  borderRadius={4}
+                />
+              </View>
+
+              <View style={styles.desktopHeroMeta}>
+                <Text style={styles.desktopEyebrow}>Album</Text>
+                <Text
+                  style={[
+                    styles.desktopHeroTitle,
+                    { fontSize: heroTitleSize, lineHeight: heroTitleSize + 8 },
+                  ]}
+                  numberOfLines={2}
+                >
+                  {albumTitle}
+                </Text>
+
+                <View style={styles.desktopArtistMetaRow}>
+                  <TrackArtwork
+                    artworkUrl={firstTrack?.artworkUrl}
+                    localArtworkUri={firstTrack?.localArtworkUri}
+                    size={24}
+                    circular
+                  />
+                  <Pressable
+                    onPress={() =>
+                      router.push({
+                        pathname: '/artist/[id]',
+                        params: { id: artistId, name: artistName },
+                      })
+                    }
+                  >
+                    {({ hovered }: { hovered?: boolean }) => (
+                      <Text
+                        style={[
+                          styles.desktopOwnerBold,
+                          hovered && { textDecorationLine: 'underline' },
+                        ]}
+                      >
+                        {artistName}
+                      </Text>
+                    )}
+                  </Pressable>
+                  <Text style={styles.desktopStatsMuted}>
+                    • {firstTrack?.year ?? 'Collection'} • {tracks.length}{' '}
+                    {tracks.length === 1 ? 'song' : 'songs'}
+                    {tracks.length > 0 ? `, ${totalMin} min` : ''}
+                  </Text>
+                </View>
+              </View>
+            </View>
+
+            <View style={styles.desktopActionsRow}>
+              <Pressable
+                onPress={handlePlayAlbum}
+                style={({ hovered, pressed }: { hovered?: boolean; pressed: boolean }) => [
+                  styles.playCircle,
+                  hovered && { transform: [{ scale: 1.04 }], backgroundColor: '#3BE477' },
+                  pressed && { opacity: 0.9 },
+                ]}
+              >
+                <Ionicons
+                  name={isAlbumPlaying ? 'pause' : 'play'}
+                  size={26}
+                  color="#000000"
+                  style={!isAlbumPlaying ? { marginLeft: 2 } : undefined}
+                />
+              </Pressable>
+
+              <Pressable onPress={toggleShuffle} hitSlop={8}>
+                <Ionicons
+                  name="shuffle"
+                  size={27}
+                  color={shuffle ? Palette.brandGreen : '#B3B3B3'}
+                />
+              </Pressable>
+
+              <Pressable onPress={() => void likeAllTracks(tracks)} hitSlop={8}>
+                <Ionicons
+                  name={allLiked ? 'checkmark-circle' : 'add-circle-outline'}
+                  size={28}
+                  color={allLiked ? Palette.brandGreen : '#B3B3B3'}
+                />
+              </Pressable>
+
+              {hasDownloadable && (
+                <Pressable onPress={handleDownloadAll} hitSlop={8}>
+                  {anyDownloading ? (
+                    <ActivityIndicator size="small" color={Palette.brandGreen} />
+                  ) : (
+                    <Ionicons
+                      name={allDownloaded ? 'arrow-down-circle' : 'arrow-down-circle-outline'}
+                      size={28}
+                      color={allDownloaded ? Palette.brandGreen : '#B3B3B3'}
+                    />
+                  )}
+                </Pressable>
+              )}
+
+              <Pressable
+                onPress={() =>
+                  router.push({
+                    pathname: '/album-options',
+                    params: { albumId: decodedId, title: albumTitle, artist: artistName },
+                  })
+                }
+                hitSlop={8}
+              >
+                <Ionicons name="ellipsis-horizontal" size={25} color="#B3B3B3" />
+              </Pressable>
+            </View>
+          </LinearGradient>
+
+          {loading ? (
+            <View style={styles.center}>
+              <ActivityIndicator color={Palette.brandGreen} />
+            </View>
+          ) : tracks.length === 0 ? (
+            <Text style={[styles.emptyText, { color: '#B3B3B3' }]}>
+              No tracks found for this album.
+            </Text>
+          ) : (
+            <DesktopTrackTable
+              tracks={tracks}
+              contextTitle={albumTitle}
+              showArtwork={false}
+              showAlbumColumn={false}
+              metaColumnHeader="Source"
+            />
+          )}
+        </ScrollView>
+      </View>
+    );
+  }
 
   return (
     <View style={[styles.root, { backgroundColor: theme.background }]}>
@@ -305,6 +475,55 @@ const styles = StyleSheet.create({
   root: {
     flex: 1,
   },
+  desktopHeroGrad: {
+    paddingHorizontal: 24,
+    paddingTop: 28,
+    paddingBottom: 18,
+  },
+  desktopHeroRow: {
+    flexDirection: 'row',
+    alignItems: 'flex-end',
+    gap: 24,
+    paddingBottom: 24,
+  },
+  desktopHeroMeta: {
+    flex: 1,
+    minWidth: 0,
+    gap: 6,
+  },
+  desktopEyebrow: {
+    fontFamily: FontFamily.medium,
+    fontSize: 13.5,
+    color: Palette.white,
+  },
+  desktopHeroTitle: {
+    fontFamily: FontFamily.bold,
+    color: Palette.white,
+    letterSpacing: -1.4,
+  },
+  desktopArtistMetaRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 6,
+    marginTop: 4,
+  },
+  desktopOwnerBold: {
+    fontFamily: FontFamily.bold,
+    fontSize: 13.5,
+    color: Palette.white,
+  },
+  desktopStatsMuted: {
+    fontFamily: FontFamily.regular,
+    fontSize: 13.5,
+    color: 'rgba(255,255,255,0.72)',
+  },
+  desktopActionsRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 22,
+    paddingVertical: 10,
+  },
+
   headerGradient: {
     paddingHorizontal: Spacing.lg,
     paddingBottom: Spacing.md,

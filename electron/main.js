@@ -648,10 +648,28 @@ function registerIpcHandlers() {
   ipcMain.handle('ota:downloadAndApply', async (_event, reloadImmediately) =>
     downloadAndApplyDesktopOta(reloadImmediately !== false)
   );
+
+  ipcMain.on('window:minimize', () => {
+    if (mainWindow && !mainWindow.isDestroyed()) mainWindow.minimize();
+  });
+
+  ipcMain.on('window:toggleMaximize', () => {
+    if (!mainWindow || mainWindow.isDestroyed()) return;
+    if (mainWindow.isMaximized()) {
+      mainWindow.unmaximize();
+    } else {
+      mainWindow.maximize();
+    }
+  });
+
+  ipcMain.on('window:close', () => {
+    if (mainWindow && !mainWindow.isDestroyed()) mainWindow.close();
+  });
 }
 
 function createWindow() {
   const isMac = process.platform === 'darwin';
+  const isWin = process.platform === 'win32';
   mainWindow = new BrowserWindow({
     width: 1360,
     height: 860,
@@ -659,7 +677,16 @@ function createWindow() {
     minHeight: 640,
     backgroundColor: '#000000',
     title: 'Musify',
-    titleBarStyle: isMac ? 'hiddenInset' : 'default',
+    titleBarStyle: isMac ? 'hiddenInset' : isWin ? 'hidden' : 'default',
+    ...(isWin
+      ? {
+          titleBarOverlay: {
+            color: '#000000',
+            symbolColor: '#B3B3B3',
+            height: 56,
+          },
+        }
+      : {}),
     autoHideMenuBar: true,
     webPreferences: {
       preload: path.join(__dirname, 'preload.js'),

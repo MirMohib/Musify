@@ -146,14 +146,13 @@ export default function RootLayout() {
   const useDesktopChrome =
     isDesktop &&
     segments[0] !== 'onboarding' &&
-    segments[0] !== 'player' &&
     (segments[0] as string) !== 'auth';
 
   const stackContent = (
     <Stack
       screenOptions={{
         headerShown: false,
-        contentStyle: { backgroundColor: theme.background },
+        contentStyle: { backgroundColor: isDesktop ? '#121212' : theme.background },
       }}
     >
       <Stack.Screen name="(tabs)" />
@@ -179,8 +178,8 @@ export default function RootLayout() {
       <Stack.Screen
         name="player"
         options={{
-          presentation: 'fullScreenModal',
-          animation: 'slide_from_bottom',
+          presentation: isDesktop ? 'card' : 'fullScreenModal',
+          animation: isDesktop ? 'fade' : 'slide_from_bottom',
         }}
       />
       <Stack.Screen

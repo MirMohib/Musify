@@ -32,6 +32,11 @@ contextBridge.exposeInMainWorld('electronAPI', {
     removeTrackFile: (localUri) => ipcRenderer.invoke('downloads:remove', localUri),
     getDownloadsTotalBytes: () => ipcRenderer.invoke('downloads:totalBytes'),
   },
+  windowControls: {
+    minimize: () => ipcRenderer.send('window:minimize'),
+    toggleMaximize: () => ipcRenderer.send('window:toggleMaximize'),
+    close: () => ipcRenderer.send('window:close'),
+  },
   updates: {
     getMetadataSync: () => safeGetMetadata(),
     check: () => ipcRenderer.invoke('ota:check'),

@@ -24,8 +24,10 @@ import { SleepTimerSheet } from '@/components/SleepTimerSheet';
 import { SyncedLyricsCard } from '@/components/SyncedLyricsCard';
 import { TrackArtwork } from '@/components/TrackArtwork';
 import { FontFamily, Palette, Radii, Shadows, Spacing } from '@/constants/theme';
+import { useIsDesktop } from '@/hooks/useIsDesktop';
 import { audioService } from '@/services/audio/AudioService';
 import { isTrackDownloadable } from '@/services/sources/sourceRegistry';
+import { useDesktopUiStore } from '@/store/useDesktopUiStore';
 import { useDownloadStore } from '@/store/useDownloadStore';
 import { useLibraryStore } from '@/store/useLibraryStore';
 import { usePlayerStore } from '@/store/usePlayerStore';
@@ -36,10 +38,6 @@ import { getSourceLabel } from '@/utils/format';
 const { width: SCREEN_WIDTH } = Dimensions.get('window');
 const PLAYBACK_RATES = [0.75, 1, 1.25, 1.5, 2];
 
-/**
- * Isolated seek bar wrapper so 250ms audio timer updates only re-render SeekSlider,
- * keeping FullPlayerScreen artwork, gradients, and buttons completely stable.
- */
 const PlayerSeekSection = React.memo(function PlayerSeekSection({
   onScrubChange,
 }: {
@@ -63,6 +61,7 @@ export default function FullPlayerScreen() {
   const router = useRouter();
   const insets = useSafeAreaInsets();
   const theme = useAppTheme();
+  const { isDesktop } = useIsDesktop();
 
   const currentTrack = usePlayerStore((s) => s.currentTrack);
   const queue = usePlayerStore((s) => s.queue);
@@ -80,11 +79,14 @@ export default function FullPlayerScreen() {
   const tracksById = useLibraryStore((s) => s.tracksById);
   const playlists = useLibraryStore((s) => s.playlists);
   const likedTrackIds = useLibraryStore((s) => s.likedTrackIds);
+  const followedArtists = useLibraryStore((s) => s.followedArtists);
+  const toggleFollowArtist = useLibraryStore((s) => s.toggleFollowArtist);
   const autoplaySimilar = useSettingsStore((s) => s.settings.autoplaySimilar);
   const downloads = useDownloadStore((s) => s.downloads);
   const downloadTrack = useDownloadStore((s) => s.downloadTrack);
   const pauseDownload = useDownloadStore((s) => s.pauseDownload);
   const resumeDownload = useDownloadStore((s) => s.resumeDownload);
+  const toggleRightPanel = useDesktopUiStore((s) => s.toggleRightPanel);
 
   const [savedInOpen, setSavedInOpen] = useState(false);
   const [timerOpen, setTimerOpen] = useState(false);
@@ -128,7 +130,12 @@ export default function FullPlayerScreen() {
 
   if (!currentTrack) {
     return (
-      <View style={[styles.emptyRoot, { backgroundColor: theme.background, paddingTop: insets.top + 12 }]}>
+      <View
+        style={[
+          styles.emptyRoot,
+          { backgroundColor: isDesktop ? '#121212' : theme.background, paddingTop: isDesktop ? 20 : insets.top + 12 },
+        ]}
+      >
         <Pressable onPress={() => router.back()} hitSlop={10}>
           <Ionicons name="chevron-down" size={28} color={theme.text} />
         </Pressable>
@@ -140,11 +147,14 @@ export default function FullPlayerScreen() {
   const isLiked = likedTrackIds.includes(currentTrack.id);
   const inPlaylist = playlists.some((p) => p.trackIds.includes(currentTrack.id));
   const isSaved = isLiked || inPlaylist;
+  const isArtistFollowed = followedArtists.some(
+    (a) => a.trim().toLowerCase() === currentTrack.artist.trim().toLowerCase()
+  );
 
   const gradient = buildDynamicPlayerGradient(
-    currentTrack.dominantColor,
-    theme.surfaceElevated,
-    theme.background
+    currentTrack.dominantColor || '#6B2424',
+    isDesktop ? '#5B1F1F' : theme.surfaceElevated,
+    isDesktop ? '#1A1212' : theme.background
   );
   const artSize = Math.min(SCREEN_WIDTH - 48, 380);
   const canDownload = isTrackDownloadable(currentTrack);
@@ -181,6 +191,273 @@ export default function FullPlayerScreen() {
       );
     }
   };
+
+  // Minimal Spotify-style Full-Canvas Desktop View (Screenshot 6)
+  if (isDesktop) {
+    return (
+      <LinearGradient
+        colors={[gradient.top, gradient.mid, '#181414']}
+        locations={[0, 0.68, 1]}
+        style={styles.desktopCanvasRoot}
+      >
+        <ArtworkColorSampler track={currentTrack} />
+
+        <ScrollView
+          contentContainerStyle={styles.desktopCanvasScroll}
+          showsVerticalScrollIndicator={false}
+        >
+          {/* Canvas Top Header */}
+          <View style={styles.desktopCanvasHeader}>
+            <Text style={styles.desktopContextTitle} numberOfLines={1}>
+              {contextTitle || currentTrack.album || 'Liked Songs'}
+            </Text>
+
+            <View style={styles.desktopCanvasActions}>
+              <Pressable
+                onPress={cyclePlaybackSpeed}
+                style={({ hovered }: { hovered?: boolean }) => [
+                  styles.desktopSpeedBadge,
+                  hovered && { borderColor: Palette.white },
+                ]}
+                accessibilityLabel={`Playback speed ${playbackRate}x`}
+              >
+                <Text style={styles.desktopSpeedText}>{playbackRate}x</Text>
+              </Pressable>
+
+              <Pressable
+                onPress={() => setTimerOpen(true)}
+                style={({ hovered }: { hovered?: boolean }) => [
+                  styles.desktopCanvasIconBtn,
+                  hovered && styles.desktopCanvasIconHover,
+                ]}
+                accessibilityLabel="Sleep timer"
+              >
+                <Ionicons
+                  name="timer-outline"
+                  size={18}
+                  color={timerActive ? Palette.brandGreen : 'rgba(255,255,255,0.8)'}
+                />
+              </Pressable>
+
+              <Pressable
+                onPress={() =>
+                  router.push({
+                    pathname: '/artist/[id]',
+                    params: {
+                      id: currentTrack.artistId || currentTrack.artist,
+                      name: currentTrack.artist,
+                    },
+                  })
+                }
+                style={({ hovered }: { hovered?: boolean }) => [
+                  styles.desktopCanvasIconBtn,
+                  hovered && styles.desktopCanvasIconHover,
+                ]}
+                accessibilityLabel="Go to artist"
+              >
+                <Ionicons name="person-outline" size={17} color="rgba(255,255,255,0.8)" />
+              </Pressable>
+
+              <Pressable
+                onPress={() => {
+                  router.back();
+                  toggleRightPanel('lyrics');
+                }}
+                style={({ hovered }: { hovered?: boolean }) => [
+                  styles.desktopCanvasIconBtn,
+                  hovered && styles.desktopCanvasIconHover,
+                ]}
+                accessibilityLabel="Lyrics panel"
+              >
+                <Ionicons name="mic-outline" size={18} color="rgba(255,255,255,0.8)" />
+              </Pressable>
+
+              <View style={styles.desktopCanvasDivider} />
+
+              <Pressable
+                onPress={() =>
+                  router.push({ pathname: '/track-options', params: { trackId: currentTrack.id } })
+                }
+                style={({ hovered }: { hovered?: boolean }) => [
+                  styles.desktopCanvasIconBtn,
+                  hovered && styles.desktopCanvasIconHover,
+                ]}
+                accessibilityLabel="More options"
+              >
+                <Ionicons
+                  name="ellipsis-horizontal"
+                  size={18}
+                  color="rgba(255,255,255,0.8)"
+                />
+              </Pressable>
+
+              <Pressable
+                onPress={() => {
+                  if (router.canGoBack()) {
+                    router.back();
+                  } else {
+                    router.replace('/(tabs)');
+                  }
+                }}
+                style={({ hovered }: { hovered?: boolean }) => [
+                  styles.desktopCanvasIconBtn,
+                  hovered && styles.desktopCanvasIconHover,
+                ]}
+                accessibilityLabel="Minimize Now Playing canvas"
+              >
+                <Ionicons name="contract-outline" size={18} color={Palette.white} />
+              </Pressable>
+            </View>
+          </View>
+
+          {/* Centered Large Rounded Square Artwork */}
+          <View style={[styles.desktopCenterArtWrap, Shadows.artwork]}>
+            <TrackArtwork
+              artworkUrl={currentTrack.artworkUrl}
+              localArtworkUri={currentTrack.localArtworkUri}
+              artworkAsset={currentTrack.artworkAsset}
+              dominantColor={currentTrack.dominantColor}
+              size={380}
+              borderRadius={12}
+            />
+          </View>
+
+          {/* Side-by-Side Bottom Cards: About the artist + Credits (Screenshot 6) */}
+          <View style={styles.desktopCardsGrid}>
+            <Pressable
+              onPress={() =>
+                router.push({
+                  pathname: '/artist/[id]',
+                  params: {
+                    id: currentTrack.artistId || currentTrack.artist,
+                    name: currentTrack.artist,
+                  },
+                })
+              }
+              style={styles.desktopInfoCard}
+            >
+              <View style={styles.desktopArtistBanner}>
+                <TrackArtwork
+                  artworkUrl={currentTrack.artworkUrl}
+                  localArtworkUri={currentTrack.localArtworkUri}
+                  artworkAsset={currentTrack.artworkAsset}
+                  dominantColor={currentTrack.dominantColor}
+                  size={440}
+                  borderRadius={0}
+                  style={styles.desktopArtistBannerImg}
+                />
+                <LinearGradient
+                  colors={['rgba(0,0,0,0.45)', 'rgba(18,18,18,0.88)']}
+                  style={styles.desktopArtistBannerOverlay}
+                >
+                  <Text style={styles.desktopCardHeading}>About the artist</Text>
+                </LinearGradient>
+              </View>
+              <View style={styles.desktopCardPad}>
+                <View style={styles.desktopArtistRow}>
+                  <View style={{ flex: 1 }}>
+                    <Text style={styles.desktopArtistName} numberOfLines={1}>
+                      {currentTrack.artist}
+                    </Text>
+                    <Text style={styles.desktopCardSub}>
+                      {artistTracksCount > 0
+                        ? `${artistTracksCount} ${artistTracksCount === 1 ? 'track' : 'tracks'} in catalog · ${getSourceLabel(currentTrack.sourceId)}`
+                        : getSourceLabel(currentTrack.sourceId)}
+                    </Text>
+                  </View>
+                  <Pressable
+                    onPress={(e) => {
+                      e.stopPropagation();
+                      void toggleFollowArtist(currentTrack.artist);
+                    }}
+                    style={styles.desktopFollowPill}
+                  >
+                    <Text style={styles.desktopFollowPillText}>
+                      {isArtistFollowed ? 'Following' : 'Follow'}
+                    </Text>
+                  </Pressable>
+                </View>
+              </View>
+            </Pressable>
+
+            <View style={[styles.desktopInfoCard, styles.desktopCardPad]}>
+              <View style={styles.desktopCreditsTopRow}>
+                <Text style={styles.desktopCardHeading}>Credits</Text>
+                <Pressable
+                  onPress={() =>
+                    router.push({
+                      pathname: '/artist/[id]',
+                      params: {
+                        id: currentTrack.artistId || currentTrack.artist,
+                        name: currentTrack.artist,
+                      },
+                    })
+                  }
+                >
+                  <Text style={styles.desktopShowAllText}>Show all</Text>
+                </Pressable>
+              </View>
+
+              <View style={styles.desktopCreditEntry}>
+                <View style={{ flex: 1 }}>
+                  <Text style={styles.desktopCreditValue} numberOfLines={1}>
+                    {currentTrack.artist}
+                  </Text>
+                  <Text style={styles.desktopCardSub}>Main Artist</Text>
+                </View>
+                <Pressable
+                  onPress={() => void toggleFollowArtist(currentTrack.artist)}
+                  style={styles.desktopFollowPill}
+                >
+                  <Text style={styles.desktopFollowPillText}>
+                    {isArtistFollowed ? 'Following' : 'Follow'}
+                  </Text>
+                </Pressable>
+              </View>
+
+              <View style={styles.desktopCreditEntry}>
+                <View style={{ flex: 1 }}>
+                  <Text style={styles.desktopCreditValue} numberOfLines={1}>
+                    {currentTrack.album || currentTrack.title}
+                  </Text>
+                  <Text style={styles.desktopCardSub}>
+                    Source · {getSourceLabel(currentTrack.sourceId)}
+                  </Text>
+                </View>
+                {canDownload && (
+                  <Pressable onPress={handleDirectDownload} style={styles.desktopFollowPill}>
+                    <Text style={styles.desktopFollowPillText}>
+                      {isDownloaded
+                        ? 'Saved'
+                        : isDownloading
+                          ? 'Saving...'
+                          : 'Download'}
+                    </Text>
+                  </Pressable>
+                )}
+              </View>
+            </View>
+          </View>
+
+          {/* Synced Lyrics Below */}
+          <View style={styles.desktopLyricsContainer}>
+            <SyncedLyricsCard
+              track={currentTrack}
+              cardBg="rgba(18, 18, 18, 0.72)"
+              backdropColor={gradient.top}
+            />
+          </View>
+        </ScrollView>
+
+        <AddToPlaylistModal
+          visible={savedInOpen}
+          track={currentTrack}
+          onClose={() => setSavedInOpen(false)}
+        />
+        <SleepTimerSheet visible={timerOpen} onClose={() => setTimerOpen(false)} />
+      </LinearGradient>
+    );
+  }
 
   return (
     <LinearGradient
@@ -288,7 +565,7 @@ export default function FullPlayerScreen() {
           <PlayerSeekSection onScrubChange={setIsScrubbing} />
         </View>
 
-        {/* 5 Transport Controls: Repeat | Previous | Play/Pause | Next | Sleep Timer */}
+        {/* 5 Transport Controls */}
         <View style={styles.controlsRow}>
           <Pressable
             onPress={() => {
@@ -367,7 +644,7 @@ export default function FullPlayerScreen() {
           </Pressable>
         </View>
 
-        {/* Bottom Utility Bar: Connect + Speed left | Download + Share + Queue right */}
+        {/* Bottom Utility Bar */}
         <View style={styles.bottomActions}>
           <View style={styles.leftUtilityIcons}>
             <Pressable
@@ -447,7 +724,6 @@ export default function FullPlayerScreen() {
           </View>
         </View>
 
-        {/* Up Next Strip */}
         {(upNextTrack || autoplaySimilar) && (
           <Pressable
             onPress={() => router.push('/queue')}
@@ -468,14 +744,12 @@ export default function FullPlayerScreen() {
           </Pressable>
         )}
 
-        {/* Real-time synced lyrics card powered by LRCLIB */}
         <SyncedLyricsCard
           track={currentTrack}
           cardBg={gradient.cardBg}
           backdropColor={gradient.top}
         />
 
-        {/* About the artist card (dynamic artwork & artist data) */}
         <Pressable
           onPress={() =>
             router.push({
@@ -525,7 +799,6 @@ export default function FullPlayerScreen() {
           </View>
         </Pressable>
 
-        {/* Secondary expandable Credits & Lyrics card */}
         <Pressable
           onPress={() => setInfoExpanded((v) => !v)}
           style={[styles.creditsCard, { backgroundColor: gradient.cardBg }]}
@@ -579,6 +852,165 @@ const styles = StyleSheet.create({
     marginTop: 40,
     textAlign: 'center',
   },
+
+  /* Desktop Full-Canvas Styles (Screenshot 6) */
+  desktopCanvasRoot: {
+    flex: 1,
+  },
+  desktopCanvasScroll: {
+    paddingHorizontal: 28,
+    paddingTop: 18,
+    paddingBottom: 36,
+    flexGrow: 1,
+  },
+  desktopCanvasHeader: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+  },
+  desktopContextTitle: {
+    fontFamily: FontFamily.bold,
+    fontSize: 14.5,
+    color: Palette.white,
+  },
+  desktopCanvasActions: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 6,
+  },
+  desktopSpeedBadge: {
+    paddingHorizontal: 9,
+    height: 26,
+    borderRadius: Radii.full,
+    borderWidth: 1,
+    borderColor: 'rgba(255,255,255,0.3)',
+    alignItems: 'center',
+    justifyContent: 'center',
+    marginRight: 4,
+  },
+  desktopSpeedText: {
+    fontFamily: FontFamily.bold,
+    fontSize: 11,
+    color: Palette.white,
+  },
+  desktopCanvasIconBtn: {
+    width: 32,
+    height: 32,
+    borderRadius: 16,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  desktopCanvasIconHover: {
+    backgroundColor: 'rgba(0,0,0,0.28)',
+  },
+  desktopCanvasDivider: {
+    width: 1,
+    height: 18,
+    backgroundColor: 'rgba(255,255,255,0.22)',
+    marginHorizontal: 4,
+  },
+  desktopCenterArtWrap: {
+    alignSelf: 'center',
+    marginTop: 36,
+    marginBottom: 44,
+  },
+  desktopCardsGrid: {
+    width: '100%',
+    maxWidth: 940,
+    alignSelf: 'center',
+    flexDirection: 'row',
+    flexWrap: 'wrap',
+    gap: 16,
+    marginBottom: 16,
+  },
+  desktopInfoCard: {
+    flex: 1,
+    minWidth: 320,
+    backgroundColor: 'rgba(24, 24, 24, 0.78)',
+    borderRadius: 10,
+    overflow: 'hidden',
+  },
+  desktopArtistBanner: {
+    height: 156,
+    width: '100%',
+    position: 'relative',
+    overflow: 'hidden',
+  },
+  desktopArtistBannerImg: {
+    width: '100%',
+    height: 220,
+  },
+  desktopArtistBannerOverlay: {
+    ...StyleSheet.absoluteFill,
+    padding: 18,
+    justifyContent: 'flex-end',
+  },
+  desktopCardPad: {
+    padding: 18,
+    gap: 14,
+  },
+  desktopCardHeading: {
+    fontFamily: FontFamily.bold,
+    fontSize: 18,
+    color: Palette.white,
+  },
+  desktopArtistRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    gap: 12,
+  },
+  desktopArtistName: {
+    fontFamily: FontFamily.bold,
+    fontSize: 16,
+    color: Palette.white,
+  },
+  desktopCardSub: {
+    fontFamily: FontFamily.regular,
+    fontSize: 13,
+    color: '#B3B3B3',
+    marginTop: 2,
+  },
+  desktopFollowPill: {
+    paddingHorizontal: 14,
+    paddingVertical: 6,
+    borderRadius: Radii.full,
+    borderWidth: 1,
+    borderColor: 'rgba(255,255,255,0.38)',
+  },
+  desktopFollowPillText: {
+    fontFamily: FontFamily.bold,
+    fontSize: 12.5,
+    color: Palette.white,
+  },
+  desktopCreditsTopRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+  },
+  desktopShowAllText: {
+    fontFamily: FontFamily.bold,
+    fontSize: 13,
+    color: '#B3B3B3',
+  },
+  desktopCreditEntry: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    gap: 12,
+  },
+  desktopCreditValue: {
+    fontFamily: FontFamily.semiBold,
+    fontSize: 14.5,
+    color: Palette.white,
+  },
+  desktopLyricsContainer: {
+    width: '100%',
+    maxWidth: 940,
+    alignSelf: 'center',
+  },
+
+  /* Mobile Full Player Styles */
   scrollContent: {
     paddingHorizontal: 24,
     flexGrow: 1,

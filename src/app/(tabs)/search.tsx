@@ -26,6 +26,7 @@ import { useIsDesktop } from '@/hooks/useIsDesktop';
 import { findArtistSearchMatches } from '@/services/recommendations/listeningRecommendations';
 import { customApiSourceProvider } from '@/services/sources/customApiSource';
 import { isTrackDownloadable, searchAllSources } from '@/services/sources/sourceRegistry';
+import { useDesktopUiStore } from '@/store/useDesktopUiStore';
 import { useDownloadStore } from '@/store/useDownloadStore';
 import { useLibraryStore } from '@/store/useLibraryStore';
 import { usePlayerStore } from '@/store/usePlayerStore';
@@ -121,6 +122,8 @@ export default function SearchScreen() {
   const playTrack = usePlayerStore((s) => s.playTrack);
   const downloads = useDownloadStore((s) => s.downloads);
   const downloadTrack = useDownloadStore((s) => s.downloadTrack);
+  const desktopSearchQuery = useDesktopUiStore((s) => s.desktopSearchQuery);
+  const setDesktopSearchQuery = useDesktopUiStore((s) => s.setDesktopSearchQuery);
 
   const [isSearching, setIsSearching] = useState(false);
   const [inputFocused, setInputFocused] = useState(false);
@@ -131,14 +134,17 @@ export default function SearchScreen() {
   const [results, setResults] = useState<Track[]>([]);
   const [sourceErrors, setSourceErrors] = useState<string[]>([]);
 
+  const effectiveQuery = isDesktop ? desktopSearchQuery : query;
+  const effectiveIsSearching = isDesktop ? effectiveQuery.trim().length > 0 : isSearching;
+
   const visibleResults = useMemo(
     () => (downloadableOnly ? results.filter((t) => isTrackDownloadable(t)) : results),
     [results, downloadableOnly]
   );
 
   const matchedArtists = useMemo(
-    () => findArtistSearchMatches(visibleResults, query, followedArtists, 3),
-    [visibleResults, query, followedArtists]
+    () => findArtistSearchMatches(visibleResults, effectiveQuery, followedArtists, 3),
+    [visibleResults, effectiveQuery, followedArtists]
   );
 
   const artworkPool = useMemo(() => {
@@ -147,8 +153,8 @@ export default function SearchScreen() {
   }, [discoveryFeed.allTracks, tracksById]);
 
   useEffect(() => {
-    if (!isSearching) return;
-    const trimmed = query.trim();
+    if (!effectiveIsSearching) return;
+    const trimmed = effectiveQuery.trim();
     if (!trimmed) {
       return;
     }
@@ -171,16 +177,28 @@ export default function SearchScreen() {
           setLoading(false);
         }
       }
-    }, 380);
+    }, 340);
 
     return () => {
       cancelled = true;
       clearTimeout(timer);
     };
-  }, [query, sourceFilter, isSearching, offlineOnly, explicitContent, hiddenTrackIds, registerTracks]);
+  }, [
+    effectiveQuery,
+    sourceFilter,
+    effectiveIsSearching,
+    offlineOnly,
+    explicitContent,
+    hiddenTrackIds,
+    registerTracks,
+  ]);
 
   const handleQueryChange = (text: string) => {
-    setQuery(text);
+    if (isDesktop) {
+      setDesktopSearchQuery(text);
+    } else {
+      setQuery(text);
+    }
     if (!text.trim()) {
       setResults([]);
       setSourceErrors([]);
@@ -189,15 +207,19 @@ export default function SearchScreen() {
 
   const handleOpenQuery = (q: string, filter: MusicSourceId | 'all' = 'all') => {
     setSourceFilter(filter);
-    setIsSearching(true);
-    setQuery(q);
+    if (isDesktop) {
+      setDesktopSearchQuery(q);
+    } else {
+      setIsSearching(true);
+      setQuery(q);
+    }
   };
 
   const handleTrackPress = useCallback(
     async (track: Track) => {
       await addRecentSearch({
         id: `track:${track.id}`,
-        query: query.trim() || track.title,
+        query: effectiveQuery.trim() || track.title,
         kind: 'track',
         title: track.title,
         subtitle: `Song · ${track.artist}`,
@@ -206,10 +228,10 @@ export default function SearchScreen() {
       await playTrack(
         track,
         visibleResults.length > 0 ? visibleResults : [track],
-        query.trim() || 'Search'
+        effectiveQuery.trim() || 'Search'
       );
     },
-    [addRecentSearch, playTrack, query, visibleResults]
+    [addRecentSearch, playTrack, effectiveQuery, visibleResults]
   );
 
   const handleDownload = useCallback(
@@ -217,7 +239,10 @@ export default function SearchScreen() {
       try {
         await downloadTrack(track);
       } catch (err) {
-        Alert.alert('Download Unavailable', err instanceof Error ? err.message : 'Unable to download.');
+        Alert.alert(
+          'Download Unavailable',
+          err instanceof Error ? err.message : 'Unable to download.'
+        );
       }
     },
     [downloadTrack]
@@ -243,66 +268,67 @@ export default function SearchScreen() {
 
   const keyExtractor = useCallback((item: Track) => item.id, []);
 
-  if (isSearching) {
+  if (effectiveIsSearching) {
     return (
       <View
         style={[
           styles.root,
-          { backgroundColor: theme.background, paddingTop: isDesktop ? Spacing.md : insets.top },
+          {
+            backgroundColor: isDesktop ? '#121212' : theme.background,
+            paddingTop: isDesktop ? 10 : insets.top,
+          },
         ]}
       >
-        <View style={[styles.activeHeader, isDesktop && styles.activeHeaderDesktop]}>
-          <View
-            style={[
-              styles.activeInputWrap,
-              { backgroundColor: theme.surfaceElevated },
-              isDesktop && styles.activeInputWrapDesktop,
-              isDesktop && {
-                borderColor: inputFocused ? Palette.brandGreen : 'rgba(255,255,255,0.12)',
-              },
-            ]}
-          >
-            <Ionicons
-              name="search"
-              size={16}
-              color={inputFocused && isDesktop ? Palette.brandGreen : theme.textSecondary}
-            />
-            <TextInput
-              value={query}
-              onChangeText={handleQueryChange}
-              onFocus={() => setInputFocused(true)}
-              onBlur={() => setInputFocused(false)}
-              placeholder="What do you want to listen to?"
-              placeholderTextColor={theme.textSecondary}
-              autoFocus
-              returnKeyType="search"
-              style={[styles.activeInput, { color: theme.text }]}
-            />
-            {query.length > 0 && (
-              <Pressable onPress={() => handleQueryChange('')} hitSlop={8}>
-                <Ionicons name="close-circle" size={17} color={theme.textSecondary} />
-              </Pressable>
-            )}
+        {!isDesktop && (
+          <View style={styles.activeHeader}>
+            <View
+              style={[
+                styles.activeInputWrap,
+                { backgroundColor: theme.surfaceElevated },
+              ]}
+            >
+              <Ionicons
+                name="search"
+                size={16}
+                color={inputFocused ? Palette.brandGreen : theme.textSecondary}
+              />
+              <TextInput
+                value={query}
+                onChangeText={handleQueryChange}
+                onFocus={() => setInputFocused(true)}
+                onBlur={() => setInputFocused(false)}
+                placeholder="What do you want to listen to?"
+                placeholderTextColor={theme.textSecondary}
+                autoFocus
+                returnKeyType="search"
+                style={[styles.activeInput, { color: theme.text }]}
+              />
+              {query.length > 0 && (
+                <Pressable onPress={() => handleQueryChange('')} hitSlop={8}>
+                  <Ionicons name="close-circle" size={17} color={theme.textSecondary} />
+                </Pressable>
+              )}
+            </View>
+            <Pressable
+              onPress={() => {
+                setQuery('');
+                setResults([]);
+                setIsSearching(false);
+              }}
+              hitSlop={8}
+            >
+              <Text style={[styles.cancelText, { color: theme.text }]}>Cancel</Text>
+            </Pressable>
           </View>
-          <Pressable
-            onPress={() => {
-              setQuery('');
-              setResults([]);
-              setIsSearching(false);
-            }}
-            hitSlop={8}
-            style={isDesktop ? [styles.desktopBrowseBtn, { borderColor: theme.border }] : undefined}
-          >
-            <Text style={[styles.cancelText, { color: theme.text }]}>
-              {isDesktop ? 'Browse all' : 'Cancel'}
-            </Text>
-          </Pressable>
-        </View>
+        )}
 
         <ScrollView
           horizontal
           showsHorizontalScrollIndicator={false}
-          contentContainerStyle={styles.filterRow}
+          contentContainerStyle={[
+            styles.filterRow,
+            isDesktop && { paddingHorizontal: 24 },
+          ]}
           style={styles.filterScroll}
         >
           {SOURCE_FILTERS.map((f) => {
@@ -314,16 +340,29 @@ export default function SearchScreen() {
                 onPress={() => setSourceFilter(f.id)}
                 style={[
                   styles.filterPill,
-                  {
-                    backgroundColor: active ? Palette.brandGreen : theme.surfaceElevated,
-                    borderColor: active ? Palette.brandGreen : theme.border,
-                  },
+                  isDesktop
+                    ? {
+                        backgroundColor: active ? Palette.white : '#232323',
+                        borderColor: 'transparent',
+                      }
+                    : {
+                        backgroundColor: active ? Palette.brandGreen : theme.surfaceElevated,
+                        borderColor: active ? Palette.brandGreen : theme.border,
+                      },
                 ]}
               >
                 <Text
                   style={[
                     styles.filterPillText,
-                    { color: active ? '#121212' : theme.text },
+                    {
+                      color: active
+                        ? isDesktop
+                          ? '#000000'
+                          : '#121212'
+                        : isDesktop
+                          ? Palette.white
+                          : theme.text,
+                    },
                   ]}
                 >
                   {f.label}
@@ -337,16 +376,31 @@ export default function SearchScreen() {
             onPress={() => setDownloadableOnly((v) => !v)}
             style={[
               styles.filterPill,
-              {
-                backgroundColor: downloadableOnly ? Palette.brandGreen : theme.surfaceElevated,
-                borderColor: downloadableOnly ? Palette.brandGreen : theme.border,
-              },
+              isDesktop
+                ? {
+                    backgroundColor: downloadableOnly ? Palette.white : '#232323',
+                    borderColor: 'transparent',
+                  }
+                : {
+                    backgroundColor: downloadableOnly
+                      ? Palette.brandGreen
+                      : theme.surfaceElevated,
+                    borderColor: downloadableOnly ? Palette.brandGreen : theme.border,
+                  },
             ]}
           >
             <Text
               style={[
                 styles.filterPillText,
-                { color: downloadableOnly ? '#121212' : theme.text },
+                {
+                  color: downloadableOnly
+                    ? isDesktop
+                      ? '#000000'
+                      : '#121212'
+                    : isDesktop
+                      ? Palette.white
+                      : theme.text,
+                },
               ]}
             >
               Downloadable
@@ -366,7 +420,7 @@ export default function SearchScreen() {
           </Pressable>
         )}
 
-        {query.trim().length === 0 ? (
+        {effectiveQuery.trim().length === 0 ? (
           <ScrollView contentContainerStyle={styles.recentContainer}>
             <View style={styles.recentHeaderRow}>
               <Text style={[styles.recentHeading, { color: theme.text }]}>Recent searches</Text>
@@ -391,7 +445,7 @@ export default function SearchScreen() {
               recentSearches.map((item) => (
                 <Pressable
                   key={item.id}
-                  onPress={() => setQuery(item.query)}
+                  onPress={() => handleOpenQuery(item.query)}
                   style={styles.recentRow}
                 >
                   <Ionicons name="time-outline" size={20} color={theme.textSecondary} />
@@ -445,7 +499,7 @@ export default function SearchScreen() {
                       }
                       style={({ pressed }) => [
                         styles.artistSpotlightCard,
-                        { backgroundColor: theme.surfaceElevated },
+                        { backgroundColor: isDesktop ? '#1F1F1F' : theme.surfaceElevated },
                         pressed && { opacity: 0.86 },
                       ]}
                       accessibilityLabel={`Open artist ${matchedArtists[0].name}`}
@@ -527,7 +581,7 @@ export default function SearchScreen() {
                             style={({ pressed }) => [
                               styles.secondaryArtistChip,
                               {
-                                backgroundColor: theme.surfaceElevated,
+                                backgroundColor: isDesktop ? '#1F1F1F' : theme.surfaceElevated,
                                 borderColor: artist.isFollowed ? Palette.brandGreen : theme.border,
                               },
                               pressed && { opacity: 0.8 },
@@ -561,7 +615,7 @@ export default function SearchScreen() {
                       onPress={() => handleTrackPress(visibleResults[0])}
                       style={({ pressed }) => [
                         styles.topResultCard,
-                        { backgroundColor: theme.surfaceElevated },
+                        { backgroundColor: isDesktop ? '#1F1F1F' : theme.surfaceElevated },
                         pressed && { opacity: 0.85 },
                       ]}
                       accessibilityLabel={`Play top result ${visibleResults[0].title}`}
@@ -607,7 +661,11 @@ export default function SearchScreen() {
                           }
                           size={20}
                           color="#121212"
-                          style={currentTrack?.id !== visibleResults[0].id ? { marginLeft: 2 } : undefined}
+                          style={
+                            currentTrack?.id !== visibleResults[0].id
+                              ? { marginLeft: 2 }
+                              : undefined
+                          }
                         />
                       </View>
                     </Pressable>
@@ -623,8 +681,8 @@ export default function SearchScreen() {
                 <View style={styles.centerState}>
                   <Text style={[styles.emptyHint, { color: theme.textSecondary }]}>
                     {downloadableOnly && results.length > 0
-                      ? `No downloadable results for “${query}”. Turn off the Downloadable filter to see stream-only matches.`
-                      : `No tracks found for “${query}”. Try another keyword or source filter.`}
+                      ? `No downloadable results for “${effectiveQuery}”. Turn off the Downloadable filter to see stream-only matches.`
+                      : `No tracks found for “${effectiveQuery}”. Try another keyword or source filter.`}
                   </Text>
                 </View>
               ) : undefined
@@ -641,11 +699,14 @@ export default function SearchScreen() {
 
   return (
     <ScrollView
-      style={[styles.root, { backgroundColor: theme.background }]}
+      style={[
+        styles.root,
+        { backgroundColor: isDesktop ? '#121212' : theme.background },
+      ]}
       contentContainerStyle={{
-        paddingTop: isDesktop ? Spacing.lg : insets.top + 10,
+        paddingTop: isDesktop ? 20 : insets.top + 10,
         paddingBottom: 28,
-        paddingHorizontal: Spacing.lg,
+        paddingHorizontal: isDesktop ? 24 : Spacing.lg,
       }}
       showsVerticalScrollIndicator={false}
     >
@@ -653,7 +714,14 @@ export default function SearchScreen() {
       <View style={styles.browseHeader}>
         <View style={styles.browseTitleGroup}>
           {!isDesktop && <ProfileAvatar size={34} onPress={openProfileDrawer} />}
-          <Text style={[styles.screenTitle, { color: theme.text }]}>Search</Text>
+          <Text
+            style={[
+              styles.screenTitle,
+              { color: isDesktop ? Palette.white : theme.text },
+            ]}
+          >
+            {isDesktop ? 'Browse all' : 'Search'}
+          </Text>
         </View>
         {!isDesktop && (
           <Pressable
@@ -666,15 +734,17 @@ export default function SearchScreen() {
         )}
       </View>
 
-      {/* White Search Bar */}
-      <Pressable
-        onPress={() => setIsSearching(true)}
-        style={[styles.whiteSearchBar, isDesktop && { maxWidth: 460 }]}
-        accessibilityRole="search"
-      >
-        <Ionicons name="search" size={20} color="#131313" />
-        <Text style={styles.whiteSearchPlaceholder}>What do you want to listen to?</Text>
-      </Pressable>
+      {/* Mobile White Search Bar (Desktop uses the global TopBar search input) */}
+      {!isDesktop && (
+        <Pressable
+          onPress={() => setIsSearching(true)}
+          style={styles.whiteSearchBar}
+          accessibilityRole="search"
+        >
+          <Ionicons name="search" size={20} color="#131313" />
+          <Text style={styles.whiteSearchPlaceholder}>What do you want to listen to?</Text>
+        </Pressable>
+      )}
 
       {/* Top Category Cards */}
       <View style={[styles.gridWrap, isDesktop && { justifyContent: 'flex-start' }]}>
@@ -876,9 +946,6 @@ const styles = StyleSheet.create({
     paddingVertical: Spacing.sm,
     gap: 12,
   },
-  activeHeaderDesktop: {
-    justifyContent: 'flex-start',
-  },
   activeInputWrap: {
     flex: 1,
     height: 38,
@@ -888,13 +955,6 @@ const styles = StyleSheet.create({
     paddingHorizontal: 10,
     gap: 8,
   },
-  activeInputWrapDesktop: {
-    maxWidth: 520,
-    height: 42,
-    borderRadius: Radii.pill,
-    paddingHorizontal: 15,
-    borderWidth: 1,
-  },
   activeInput: {
     flex: 1,
     fontFamily: FontFamily.medium,
@@ -902,15 +962,6 @@ const styles = StyleSheet.create({
     paddingVertical: 0,
     outlineStyle: 'none',
   } as never,
-  desktopBrowseBtn: {
-    height: 38,
-    paddingHorizontal: 14,
-    borderRadius: Radii.pill,
-    borderWidth: 1,
-    alignItems: 'center',
-    justifyContent: 'center',
-    backgroundColor: 'rgba(255,255,255,0.05)',
-  },
   resultsList: {
     flex: 1,
   },

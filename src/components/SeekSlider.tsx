@@ -17,6 +17,7 @@ interface SeekSliderProps {
   onSeek: (positionMs: number) => void;
   onScrubChange?: (scrubbing: boolean) => void;
   inline?: boolean;
+  showTotalDuration?: boolean;
 }
 
 interface WebPointerEventLike {
@@ -37,6 +38,7 @@ export function SeekSlider({
   onSeek,
   onScrubChange,
   inline = false,
+  showTotalDuration = false,
 }: SeekSliderProps) {
   const barRef = useRef<React.ComponentRef<typeof View> | null>(null);
   const barLeftRef = useRef<number | null>(null);
@@ -186,8 +188,9 @@ export function SeekSlider({
       : {};
 
   const activeHighlight = (inline && hovered) || isSeeking;
-  const thumbSize = isSeeking ? 14 : hovered ? 12 : inline ? 10 : 11;
-  const touchHeight = inline ? 24 : 34;
+  const showThumb = !inline || hovered || isSeeking;
+  const thumbSize = isSeeking ? 13 : hovered ? 12 : inline ? 10 : 11;
+  const touchHeight = inline ? 20 : 34;
   const thumbLeft = Math.max(0, Math.min(barWidth - thumbSize, ratio * barWidth - thumbSize / 2));
 
   const barElement = (
@@ -203,7 +206,7 @@ export function SeekSlider({
       {...nativeResponderProps}
       {...webPointerProps}
     >
-      <View pointerEvents="none" style={[styles.trackBg, activeHighlight && { height: 5 }]}>
+      <View pointerEvents="none" style={[styles.trackBg, inline && styles.trackBgInline, activeHighlight && { height: 4 }]}>
         <View
           pointerEvents="none"
           style={[
@@ -215,19 +218,21 @@ export function SeekSlider({
           ]}
         />
       </View>
-      <View
-        pointerEvents="none"
-        style={[
-          styles.thumb,
-          {
-            width: thumbSize,
-            height: thumbSize,
-            borderRadius: thumbSize / 2,
-            left: thumbLeft,
-            top: (touchHeight - thumbSize) / 2,
-          },
-        ]}
-      />
+      {showThumb && (
+        <View
+          pointerEvents="none"
+          style={[
+            styles.thumb,
+            {
+              width: thumbSize,
+              height: thumbSize,
+              borderRadius: thumbSize / 2,
+              left: thumbLeft,
+              top: (touchHeight - thumbSize) / 2,
+            },
+          ]}
+        />
+      )}
     </View>
   );
 
@@ -239,7 +244,11 @@ export function SeekSlider({
         </Text>
         <View style={styles.inlineBarWrap}>{barElement}</View>
         <Text style={[styles.timeText, styles.inlineTimeRight]}>
-          {safeDuration > 0 ? formatRemaining(effectiveMs, safeDuration) : '-0:00'}
+          {showTotalDuration
+            ? formatDuration(safeDuration)
+            : safeDuration > 0
+              ? formatRemaining(effectiveMs, safeDuration)
+              : '-0:00'}
         </Text>
       </View>
     );
@@ -288,13 +297,16 @@ const styles = StyleSheet.create({
     justifyContent: 'center',
   },
   touchAreaInline: {
-    height: 24,
+    height: 20,
   },
   trackBg: {
     height: 4,
     borderRadius: 4,
     backgroundColor: 'rgba(255,255,255,0.22)',
     overflow: 'hidden',
+  },
+  trackBgInline: {
+    backgroundColor: '#4D4D4D',
   },
   trackFill: {
     height: '100%',

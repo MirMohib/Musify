@@ -1,29 +1,42 @@
 import { Ionicons } from '@expo/vector-icons';
 import { usePathname, useRouter } from 'expo-router';
-import React from 'react';
-import { Pressable, StyleSheet, Text, View } from 'react-native';
+import React, { useState } from 'react';
+import { Platform, Pressable, StyleSheet, Text, TextInput, View } from 'react-native';
 
 import { ProfileAvatar } from '@/components/ProfileAvatar';
-import { FontFamily, Palette, Radii, Spacing } from '@/constants/theme';
-import { useAuthStore } from '@/store/useAuthStore';
+import { FontFamily, Palette, Radii } from '@/constants/theme';
 import { useDesktopUiStore } from '@/store/useDesktopUiStore';
 import { useSettingsStore } from '@/store/useSettingsStore';
+
+const DRAG_PROPS =
+  Platform.OS === 'web' ? ({ className: 'musify-drag-region' } as Record<string, unknown>) : {};
+const NO_DRAG_PROPS =
+  Platform.OS === 'web' ? ({ className: 'musify-no-drag' } as Record<string, unknown>) : {};
 
 export function DesktopTopBar() {
   const router = useRouter();
   const pathname = usePathname();
-  const onSearchPage = pathname.startsWith('/search');
-  const profile = useSettingsStore((s) => s.profile);
-  const offlineOnly = useSettingsStore((s) => s.settings.offlineOnly);
-  const authUser = useAuthStore((s) => s.user);
-  const isSyncing = useAuthStore((s) => s.isSyncing);
+  const isHome = pathname === '/' || pathname === '/index';
+  const isSearch = pathname.startsWith('/search');
 
-  const rightPanelOpen = useDesktopUiStore((s) => s.rightPanelOpen);
-  const rightPanelTab = useDesktopUiStore((s) => s.rightPanelTab);
-  const toggleRightPanel = useDesktopUiStore((s) => s.toggleRightPanel);
-  const setCommandPaletteOpen = useDesktopUiStore((s) => s.setCommandPaletteOpen);
+  const offlineOnly = useSettingsStore((s) => s.settings.offlineOnly);
+  const desktopSearchQuery = useDesktopUiStore((s) => s.desktopSearchQuery);
+  const setDesktopSearchQuery = useDesktopUiStore((s) => s.setDesktopSearchQuery);
+  const toggleProfileMenu = useDesktopUiStore((s) => s.toggleProfileMenu);
+  const toggleAppMenu = useDesktopUiStore((s) => s.toggleAppMenu);
+  const closeTransientMenus = useDesktopUiStore((s) => s.closeTransientMenus);
+
+  const [searchFocused, setSearchFocused] = useState(false);
+
+  const electronPlatform =
+    Platform.OS === 'web' && typeof window !== 'undefined'
+      ? window.electronAPI?.platform
+      : undefined;
+  const isMacElectron = electronPlatform === 'darwin';
+  const isWinElectron = electronPlatform === 'win32';
 
   const handleBack = () => {
+    closeTransientMenus();
     if (router.canGoBack()) {
       router.back();
     } else {
@@ -32,172 +45,214 @@ export function DesktopTopBar() {
   };
 
   const handleForward = () => {
+    closeTransientMenus();
     if (typeof window !== 'undefined' && window.history?.forward) {
       window.history.forward();
     }
   };
 
+  const handleSearchChange = (text: string) => {
+    setDesktopSearchQuery(text);
+    if (!pathname.startsWith('/search')) {
+      router.push('/(tabs)/search' as never);
+    }
+  };
+
+  const handleOpenBrowse = () => {
+    closeTransientMenus();
+    setDesktopSearchQuery('');
+    router.push('/(tabs)/search' as never);
+  };
+
   return (
-    <View style={styles.topBar}>
-      <View style={styles.leftGroup}>
+    <View
+      {...DRAG_PROPS}
+      style={[
+        styles.topBar,
+        isMacElectron && { paddingLeft: 80 },
+        isWinElectron && { paddingRight: 146 },
+      ]}
+    >
+      {/* Left: Menu (...) + Back / Forward Chevrons */}
+      <View {...NO_DRAG_PROPS} style={styles.leftCluster}>
+        <Pressable
+          onPress={toggleAppMenu}
+          hitSlop={8}
+          style={({ hovered, pressed }: { hovered?: boolean; pressed: boolean }) => [
+            styles.bareIconBtn,
+            hovered && styles.bareIconHover,
+            pressed && { opacity: 0.7 },
+          ]}
+          accessibilityLabel="Application menu"
+        >
+          <Ionicons name="ellipsis-horizontal" size={20} color="#B3B3B3" />
+        </Pressable>
+
         <Pressable
           onPress={handleBack}
+          hitSlop={8}
           style={({ hovered, pressed }: { hovered?: boolean; pressed: boolean }) => [
-            styles.navCircle,
-            hovered && styles.navCircleHover,
-            pressed && { opacity: 0.72 },
+            styles.bareIconBtn,
+            hovered && styles.bareIconHover,
+            pressed && { opacity: 0.7 },
           ]}
           accessibilityLabel="Go back"
         >
-          <Ionicons name="chevron-back" size={17} color={Palette.white} />
+          <Ionicons name="chevron-back" size={22} color="#B3B3B3" />
         </Pressable>
 
         <Pressable
           onPress={handleForward}
+          hitSlop={8}
           style={({ hovered, pressed }: { hovered?: boolean; pressed: boolean }) => [
-            styles.navCircle,
-            hovered && styles.navCircleHover,
-            pressed && { opacity: 0.72 },
+            styles.bareIconBtn,
+            hovered && styles.bareIconHover,
+            pressed && { opacity: 0.7 },
           ]}
           accessibilityLabel="Go forward"
         >
-          <Ionicons name="chevron-forward" size={17} color={Palette.white} />
+          <Ionicons name="chevron-forward" size={22} color="#7A7A7A" />
         </Pressable>
-
-        {/* Hide duplicate search bar when already on Explore & Search page */}
-        {onSearchPage ? (
-          <Pressable
-            onPress={() => setCommandPaletteOpen(true)}
-            style={({ hovered }: { hovered?: boolean }) => [
-              styles.commandQuickChip,
-              hovered && styles.navCircleHover,
-            ]}
-            accessibilityLabel="Open quick command palette"
-          >
-            <Ionicons name="flash-outline" size={14} color={Palette.brandGreen} />
-            <Text style={styles.commandQuickText}>Quick Jump</Text>
-            <View style={styles.kbdBadge}>
-              <Text style={styles.kbdText}>Ctrl K</Text>
-            </View>
-          </Pressable>
-        ) : (
-          <Pressable
-            onPress={() => setCommandPaletteOpen(true)}
-            style={({ hovered, pressed }: { hovered?: boolean; pressed: boolean }) => [
-              styles.spotlightBar,
-              hovered && styles.spotlightBarHover,
-              pressed && { opacity: 0.9 },
-            ]}
-            accessibilityLabel="Open quick command search"
-          >
-            <Ionicons name="search" size={16} color="#9E9EA8" />
-            <Text style={styles.spotlightPlaceholder} numberOfLines={1}>
-              Search songs, artists, or jump anywhere...
-            </Text>
-            <View style={styles.kbdBadge}>
-              <Text style={styles.kbdText}>Ctrl K</Text>
-            </View>
-          </Pressable>
-        )}
       </View>
 
-      <View style={styles.rightGroup}>
-        {offlineOnly && (
-          <View style={styles.offlineBadge}>
-            <Ionicons name="cloud-offline-outline" size={13} color="#FBBF24" />
-            <Text style={styles.offlineBadgeText}>Offline</Text>
-          </View>
-        )}
-
-        <View style={styles.panelTabsWrap}>
-          {(
-            [
-              { id: 'now-playing', icon: 'disc-outline', label: 'Studio' },
-              { id: 'lyrics', icon: 'mic-outline', label: 'Lyrics' },
-              { id: 'queue', icon: 'list-outline', label: 'Queue' },
-            ] as const
-          ).map((tab) => {
-            const active = rightPanelOpen && rightPanelTab === tab.id;
-            return (
-              <Pressable
-                key={tab.id}
-                onPress={() => toggleRightPanel(tab.id)}
-                style={({ hovered }: { hovered?: boolean }) => [
-                  styles.panelPill,
-                  active && styles.panelPillActive,
-                  hovered && !active && styles.panelPillHover,
-                ]}
-              >
-                <Ionicons
-                  name={tab.icon}
-                  size={14}
-                  color={active ? '#0A0A0E' : '#B8B8C2'}
-                />
-                <Text style={[styles.panelPillText, active && styles.panelPillTextActive]}>
-                  {tab.label}
-                </Text>
-              </Pressable>
-            );
-          })}
-        </View>
-
+      {/* Center: Home Circle + "What do you want to play?" Search Pill */}
+      <View {...NO_DRAG_PROPS} style={styles.centerCluster}>
         <Pressable
-          onPress={() => router.push('/stats' as never)}
-          style={({ hovered }: { hovered?: boolean }) => [
-            styles.circleAction,
-            hovered && styles.navCircleHover,
+          onPress={() => {
+            closeTransientMenus();
+            router.replace('/(tabs)');
+          }}
+          style={({ hovered, pressed }: { hovered?: boolean; pressed: boolean }) => [
+            styles.homeCircle,
+            hovered && styles.homeCircleHover,
+            pressed && { opacity: 0.85 },
           ]}
-          accessibilityLabel="Listening recap"
+          accessibilityLabel="Home"
         >
-          <Ionicons name="stats-chart-outline" size={16} color="#D8D8E2" />
+          <Ionicons
+            name={isHome ? 'home' : 'home-outline'}
+            size={22}
+            color={isHome ? Palette.white : '#B3B3B3'}
+          />
         </Pressable>
 
-        <Pressable
-          onPress={() => router.push('/settings')}
-          style={({ hovered }: { hovered?: boolean }) => [
-            styles.circleAction,
-            hovered && styles.navCircleHover,
+        <View
+          style={[
+            styles.searchPill,
+            searchFocused && styles.searchPillFocused,
           ]}
-          accessibilityLabel="Settings"
         >
-          <Ionicons name="settings-outline" size={16} color="#D8D8E2" />
-        </Pressable>
+          <Ionicons
+            name="search-outline"
+            size={21}
+            color={searchFocused ? Palette.white : '#B3B3B3'}
+          />
 
-        {!authUser && (
+          <TextInput
+            value={desktopSearchQuery}
+            onChangeText={handleSearchChange}
+            onFocus={() => {
+              closeTransientMenus();
+              setSearchFocused(true);
+              if (!pathname.startsWith('/search') && desktopSearchQuery.trim().length > 0) {
+                router.push('/(tabs)/search' as never);
+              }
+            }}
+            onBlur={() => setSearchFocused(false)}
+            placeholder="What do you want to play?"
+            placeholderTextColor="#B3B3B3"
+            returnKeyType="search"
+            style={styles.searchInput}
+            accessibilityLabel="Search songs, artists, or albums"
+          />
+
+          {desktopSearchQuery.length > 0 && (
+            <Pressable
+              onPress={() => setDesktopSearchQuery('')}
+              hitSlop={8}
+              accessibilityLabel="Clear search"
+            >
+              <Ionicons name="close" size={19} color="#B3B3B3" />
+            </Pressable>
+          )}
+
+          <View style={styles.searchDivider} />
+
           <Pressable
-            onPress={() => router.push('/auth' as never)}
-            style={({ hovered, pressed }: { hovered?: boolean; pressed: boolean }) => [
-              styles.signInPill,
-              hovered && { backgroundColor: '#1ED760' },
-              pressed && { opacity: 0.85 },
+            onPress={handleOpenBrowse}
+            hitSlop={8}
+            style={({ hovered }: { hovered?: boolean }) => [
+              styles.browseBtn,
+              hovered && { opacity: 1 },
             ]}
-            accessibilityLabel="Sign in to Musify Cloud"
+            accessibilityLabel="Browse categories"
           >
-            <Ionicons name="cloud-outline" size={14} color="#09090D" />
-            <Text style={styles.signInPillText}>Sign In</Text>
+            <Ionicons
+              name={isSearch && !desktopSearchQuery ? 'file-tray-full' : 'file-tray-full-outline'}
+              size={20}
+              color={isSearch && !desktopSearchQuery ? Palette.white : '#B3B3B3'}
+            />
+          </Pressable>
+        </View>
+      </View>
+
+      {/* Right: Offline Pill + Notifications/Recents + Activity/Stats + Avatar Circle */}
+      <View {...NO_DRAG_PROPS} style={styles.rightCluster}>
+        {offlineOnly && (
+          <Pressable
+            onPress={() => router.push('/downloads')}
+            style={styles.offlineChip}
+            accessibilityLabel="Offline mode active"
+          >
+            <Ionicons name="cloud-offline-outline" size={13} color="#1ED760" />
+            <Text style={styles.offlineChipText}>Offline</Text>
           </Pressable>
         )}
 
         <Pressable
-          onPress={() => router.push('/profile')}
+          onPress={() => {
+            closeTransientMenus();
+            router.push('/recents' as never);
+          }}
+          hitSlop={8}
           style={({ hovered, pressed }: { hovered?: boolean; pressed: boolean }) => [
-            styles.profilePill,
-            hovered && styles.profilePillHover,
+            styles.bareIconBtn,
+            hovered && styles.bareIconHover,
+            pressed && { opacity: 0.75 },
+          ]}
+          accessibilityLabel="What's New and Recents"
+        >
+          <Ionicons name="notifications-outline" size={19} color="#B3B3B3" />
+        </Pressable>
+
+        <Pressable
+          onPress={() => {
+            closeTransientMenus();
+            router.push('/stats' as never);
+          }}
+          hitSlop={8}
+          style={({ hovered, pressed }: { hovered?: boolean; pressed: boolean }) => [
+            styles.bareIconBtn,
+            hovered && styles.bareIconHover,
+            pressed && { opacity: 0.75 },
+          ]}
+          accessibilityLabel="Listening activity"
+        >
+          <Ionicons name="people-outline" size={19} color="#B3B3B3" />
+        </Pressable>
+
+        <Pressable
+          onPress={toggleProfileMenu}
+          style={({ hovered, pressed }: { hovered?: boolean; pressed: boolean }) => [
+            styles.avatarOuterRing,
+            hovered && styles.avatarOuterRingHover,
             pressed && { opacity: 0.85 },
           ]}
-          accessibilityLabel="Open profile"
+          accessibilityLabel="Account menu"
         >
-          <ProfileAvatar size={26} onPress={() => router.push('/profile')} />
-          <Text style={styles.profileName} numberOfLines={1}>
-            {profile.name}
-          </Text>
-          {authUser && (
-            <Ionicons
-              name={isSyncing ? 'sync-outline' : 'cloud-done'}
-              size={13}
-              color={Palette.brandGreen}
-            />
-          )}
+          <View pointerEvents="none">
+            <ProfileAvatar size={32} />
+          </View>
         </Pressable>
       </View>
     </View>
@@ -206,180 +261,118 @@ export function DesktopTopBar() {
 
 const styles = StyleSheet.create({
   topBar: {
-    height: 60,
-    paddingHorizontal: Spacing.lg,
+    height: 56,
+    paddingHorizontal: 16,
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'space-between',
-    backgroundColor: 'rgba(16,16,20,0.92)',
-    borderBottomWidth: 1,
-    borderBottomColor: 'rgba(255,255,255,0.06)',
-    zIndex: 10,
+    backgroundColor: '#000000',
+    zIndex: 20,
   },
-  leftGroup: {
+  leftCluster: {
     flexDirection: 'row',
     alignItems: 'center',
-    gap: 8,
-    flex: 1,
-    minWidth: 0,
+    gap: 6,
+    minWidth: 120,
   },
-  navCircle: {
+  bareIconBtn: {
     width: 32,
     height: 32,
     borderRadius: 16,
-    backgroundColor: 'rgba(255,255,255,0.06)',
     alignItems: 'center',
     justifyContent: 'center',
   },
-  navCircleHover: {
-    backgroundColor: 'rgba(255,255,255,0.14)',
+  bareIconHover: {
+    backgroundColor: 'rgba(255,255,255,0.08)',
   },
-  spotlightBar: {
-    marginLeft: 6,
-    height: 38,
-    maxWidth: 380,
+  centerCluster: {
     flex: 1,
-    backgroundColor: '#1B1B22',
-    borderRadius: Radii.pill,
-    borderWidth: 1,
-    borderColor: 'rgba(255,255,255,0.09)',
-    paddingLeft: 14,
-    paddingRight: 8,
+    maxWidth: 546,
     flexDirection: 'row',
     alignItems: 'center',
-    gap: 9,
-  },
-  spotlightBarHover: {
-    backgroundColor: '#23232C',
-    borderColor: 'rgba(255,255,255,0.18)',
-  },
-  commandQuickChip: {
-    marginLeft: 6,
-    height: 32,
-    paddingLeft: 11,
-    paddingRight: 6,
-    borderRadius: Radii.pill,
-    backgroundColor: 'rgba(255,255,255,0.06)',
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 7,
-  },
-  commandQuickText: {
-    fontFamily: FontFamily.semiBold,
-    fontSize: 12,
-    color: '#D1D1DA',
-  },
-  spotlightPlaceholder: {
-    flex: 1,
-    fontFamily: FontFamily.medium,
-    fontSize: 12.5,
-    color: '#9E9EA8',
-  },
-  kbdBadge: {
-    paddingHorizontal: 8,
-    paddingVertical: 3,
-    borderRadius: Radii.pill,
-    backgroundColor: 'rgba(255,255,255,0.07)',
-  },
-  kbdText: {
-    fontFamily: FontFamily.bold,
-    fontSize: 10.5,
-    color: '#BDBDC7',
-  },
-  rightGroup: {
-    flexDirection: 'row',
-    alignItems: 'center',
+    justifyContent: 'center',
     gap: 8,
-    marginLeft: 12,
+    marginHorizontal: 16,
   },
-  offlineBadge: {
+  homeCircle: {
+    width: 44,
+    height: 44,
+    borderRadius: 22,
+    backgroundColor: '#1F1F1F',
+    alignItems: 'center',
+    justifyContent: 'center',
+    flexShrink: 0,
+  },
+  homeCircleHover: {
+    backgroundColor: '#2A2A2A',
+  },
+  searchPill: {
+    flex: 1,
+    height: 44,
+    maxWidth: 474,
+    backgroundColor: '#1F1F1F',
+    borderRadius: Radii.full,
+    borderWidth: 1.5,
+    borderColor: 'transparent',
+    paddingLeft: 14,
+    paddingRight: 14,
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 10,
+  },
+  searchPillFocused: {
+    backgroundColor: '#242424',
+    borderColor: Palette.white,
+  },
+  searchInput: {
+    flex: 1,
+    minWidth: 0,
+    fontFamily: FontFamily.regular,
+    fontSize: 14.5,
+    color: Palette.white,
+    paddingVertical: 0,
+  },
+  searchDivider: {
+    width: 1,
+    height: 22,
+    backgroundColor: 'rgba(255,255,255,0.2)',
+  },
+  browseBtn: {
+    alignItems: 'center',
+    justifyContent: 'center',
+    opacity: 0.9,
+  },
+  rightCluster: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'flex-end',
+    gap: 8,
+    minWidth: 120,
+  },
+  offlineChip: {
     flexDirection: 'row',
     alignItems: 'center',
     gap: 5,
     paddingHorizontal: 10,
     height: 28,
-    borderRadius: Radii.pill,
-    backgroundColor: 'rgba(251,191,36,0.14)',
+    borderRadius: Radii.full,
+    backgroundColor: '#1F1F1F',
   },
-  offlineBadgeText: {
-    fontFamily: FontFamily.bold,
-    fontSize: 11,
-    color: '#FBBF24',
-  },
-  panelTabsWrap: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    backgroundColor: '#1B1B22',
-    borderRadius: Radii.pill,
-    padding: 3,
-    gap: 2,
-    borderWidth: 1,
-    borderColor: 'rgba(255,255,255,0.07)',
-  },
-  panelPill: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 5,
-    paddingHorizontal: 10,
-    paddingVertical: 5,
-    borderRadius: Radii.pill,
-  },
-  panelPillHover: {
-    backgroundColor: 'rgba(255,255,255,0.06)',
-  },
-  panelPillActive: {
-    backgroundColor: Palette.brandGreen,
-  },
-  panelPillText: {
+  offlineChipText: {
     fontFamily: FontFamily.semiBold,
     fontSize: 11.5,
-    color: '#B8B8C2',
+    color: '#1ED760',
   },
-  panelPillTextActive: {
-    color: '#0A0A0E',
-    fontFamily: FontFamily.bold,
-  },
-  circleAction: {
-    width: 32,
-    height: 32,
-    borderRadius: 16,
-    backgroundColor: 'rgba(255,255,255,0.06)',
+  avatarOuterRing: {
+    width: 44,
+    height: 44,
+    borderRadius: 22,
+    backgroundColor: '#1F1F1F',
     alignItems: 'center',
     justifyContent: 'center',
+    marginLeft: 2,
   },
-  signInPill: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 5,
-    paddingHorizontal: 13,
-    height: 32,
-    borderRadius: Radii.pill,
-    backgroundColor: Palette.brandGreen,
-  },
-  signInPillText: {
-    fontFamily: FontFamily.bold,
-    fontSize: 12,
-    color: '#09090D',
-  },
-  profilePill: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 8,
-    backgroundColor: '#1B1B22',
-    borderRadius: Radii.pill,
-    borderWidth: 1,
-    borderColor: 'rgba(255,255,255,0.08)',
-    paddingLeft: 3,
-    paddingRight: 11,
-    paddingVertical: 3,
-    maxWidth: 170,
-  },
-  profilePillHover: {
-    backgroundColor: '#252530',
-  },
-  profileName: {
-    fontFamily: FontFamily.semiBold,
-    fontSize: 12.5,
-    color: Palette.white,
+  avatarOuterRingHover: {
+    backgroundColor: '#2A2A2A',
   },
 });

@@ -4,6 +4,7 @@ import React, { useMemo, useState } from 'react';
 import {
   FlatList,
   Pressable,
+  ScrollView,
   StyleSheet,
   Text,
   View,
@@ -13,7 +14,9 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { DockedMiniPlayerFooter } from '@/components/DockedMiniPlayerFooter';
 import { AddToPlaylistModal } from '@/components/PlaylistModal';
 import { SongTile } from '@/components/SongTile';
+import { DesktopTrackTable } from '@/components/desktop/DesktopTrackTable';
 import { FontFamily, Palette, Radii, Spacing } from '@/constants/theme';
+import { useIsDesktop } from '@/hooks/useIsDesktop';
 import { useLibraryStore } from '@/store/useLibraryStore';
 import { usePlayerStore } from '@/store/usePlayerStore';
 import { useAppTheme } from '@/store/useSettingsStore';
@@ -23,6 +26,7 @@ export default function RecentsScreen() {
   const router = useRouter();
   const insets = useSafeAreaInsets();
   const theme = useAppTheme();
+  const { isDesktop } = useIsDesktop();
 
   const tracksById = useLibraryStore((s) => s.tracksById);
   const recentlyPlayedIds = useLibraryStore((s) => s.recentlyPlayedIds);
@@ -51,6 +55,51 @@ export default function RecentsScreen() {
       : recentTracks[0];
     await playTrack(startTrack, recentTracks, 'Recents');
   };
+
+  if (isDesktop) {
+    return (
+      <View style={[styles.root, { backgroundColor: '#121212' }]}>
+        <ScrollView
+          contentContainerStyle={{ paddingTop: 28, paddingBottom: 36 }}
+          showsVerticalScrollIndicator={false}
+        >
+          <View style={styles.desktopHeader}>
+            <Text style={styles.desktopTitle}>Recents</Text>
+            {recentTracks.length > 0 && (
+              <Pressable
+                onPress={() => void handlePlayAll(false)}
+                style={({ hovered }: { hovered?: boolean }) => [
+                  styles.desktopPlayBtn,
+                  hovered && { transform: [{ scale: 1.04 }], backgroundColor: '#3BE477' },
+                ]}
+                accessibilityLabel="Play recents"
+              >
+                <Ionicons name="play" size={22} color="#000000" style={{ marginLeft: 2 }} />
+              </Pressable>
+            )}
+          </View>
+
+          {recentTracks.length === 0 ? (
+            <View style={styles.emptyState}>
+              <Ionicons name="time-outline" size={40} color="#727272" />
+              <Text style={[styles.emptyTitle, { color: Palette.white }]}>
+                Nothing played recently
+              </Text>
+              <Text style={[styles.emptySub, { color: '#B3B3B3' }]}>
+                Tracks and mixes you listen to will show up here.
+              </Text>
+            </View>
+          ) : (
+            <DesktopTrackTable
+              tracks={recentTracks}
+              contextTitle="Recents"
+              metaColumnHeader="Source"
+            />
+          )}
+        </ScrollView>
+      </View>
+    );
+  }
 
   return (
     <View style={[styles.root, { backgroundColor: theme.background, paddingTop: insets.top + 8 }]}>
@@ -125,6 +174,27 @@ export default function RecentsScreen() {
 
 const styles = StyleSheet.create({
   root: { flex: 1 },
+  desktopHeader: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    paddingHorizontal: 28,
+    marginBottom: 20,
+  },
+  desktopTitle: {
+    fontFamily: FontFamily.bold,
+    fontSize: 32,
+    color: Palette.white,
+    letterSpacing: -0.8,
+  },
+  desktopPlayBtn: {
+    width: 48,
+    height: 48,
+    borderRadius: 24,
+    backgroundColor: Palette.brandGreen,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
   header: {
     flexDirection: 'row',
     alignItems: 'center',
@@ -173,6 +243,7 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     justifyContent: 'center',
     paddingHorizontal: Spacing.xxl,
+    paddingVertical: 64,
     gap: Spacing.sm,
   },
   emptyTitle: {

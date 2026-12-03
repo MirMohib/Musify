@@ -18,7 +18,6 @@ import { PlaylistCard } from '@/components/PlaylistCard';
 import { ProfileAvatar } from '@/components/ProfileAvatar';
 import { HomeFeedSkeleton } from '@/components/SkeletonLoader';
 import { TrackArtwork } from '@/components/TrackArtwork';
-import { DesktopHeroBanner } from '@/components/desktop/DesktopHeroBanner';
 import { FontFamily, Palette, Radii, Spacing } from '@/constants/theme';
 import { useIsDesktop } from '@/hooks/useIsDesktop';
 import {
@@ -93,6 +92,7 @@ export default function HomeScreen() {
   const [activeFilter, setActiveFilter] = useState<HomeFilter>(
     offlineOnly ? 'offline' : 'all'
   );
+  const [hoveredTileColor, setHoveredTileColor] = useState<string | null>(null);
 
   const recentTracks = useMemo(
     () =>
@@ -170,18 +170,19 @@ export default function HomeScreen() {
     [discoveryFeed.jamendoTracks, discoveryFeed.archiveTracks, explicitContent, hiddenTrackIds]
   );
 
-  // Up to 8 quick-access tiles (2x4 grid) dynamically built from real user data
+  // Up to 8 quick-access tiles (2x4 grid on Desktop, 4x2 on Mobile)
   const quickTiles = useMemo<QuickTileItem[]>(() => {
     const items: QuickTileItem[] = [
       {
         key: 'liked',
         title: 'Liked Songs',
+        dominantColor: '#5038A0',
         isLiked: true,
         onPress: () => router.push('/playlist/liked'),
       },
     ];
 
-    for (const pl of playlists.slice(0, 4)) {
+    for (const pl of playlists.slice(0, 5)) {
       const firstTrack = pl.trackIds[0] ? tracksById[pl.trackIds[0]] : undefined;
       items.push({
         key: `pl-${pl.id}`,
@@ -191,30 +192,39 @@ export default function HomeScreen() {
         artworkAsset: pl.artworkAsset ?? firstTrack?.artworkAsset,
         dominantColor: firstTrack?.dominantColor,
         iconName: 'musical-notes',
-        iconBg: theme.surfaceElevated,
+        iconBg: '#282828',
         onPress: () => router.push(`/playlist/${encodeURIComponent(pl.id)}`),
       });
     }
 
-    items.push({
-      key: 'downloads',
-      title: 'Downloads',
-      iconName: 'cloud-done',
-      iconBg: Palette.episodesBg,
-      onPress: () => router.push('/downloads'),
-    });
+    if (downloadedTracks.length > 0 || !isDesktop) {
+      items.push({
+        key: 'downloads',
+        title: 'Downloads',
+        dominantColor: '#006450',
+        iconName: 'arrow-down',
+        iconBg: '#006450',
+        onPress: () => router.push('/downloads'),
+      });
+    }
 
-    items.push({
-      key: 'device',
-      title: 'Device Music',
-      iconName: 'phone-portrait',
-      iconBg: theme.surfaceElevated,
-      onPress: () =>
-        router.push({ pathname: '/(tabs)/library', params: { filter: 'device' } }),
-    });
+    if (localTracks.length > 0 || !isDesktop) {
+      items.push({
+        key: 'device',
+        title: isDesktop ? 'Local Files' : 'Device Music',
+        iconName: isDesktop ? 'folder-open' : 'phone-portrait',
+        iconBg: '#282828',
+        onPress: () =>
+          router.push({ pathname: '/(tabs)/library', params: { filter: 'device' } }),
+      });
+    }
 
-    for (const t of recentTracks) {
+    const fallbackPool = [...recentTracks, ...recommendedTracks, ...musicTrending];
+    const seenIds = new Set<string>();
+    for (const t of fallbackPool) {
       if (items.length >= 8) break;
+      if (seenIds.has(t.id)) continue;
+      seenIds.add(t.id);
       items.push({
         key: `recent-tile-${t.id}`,
         title: t.title,
@@ -223,14 +233,26 @@ export default function HomeScreen() {
         artworkAsset: t.artworkAsset,
         dominantColor: t.dominantColor,
         iconName: 'musical-note',
-        iconBg: theme.surfaceElevated,
+        iconBg: '#282828',
         isActive: currentTrack?.id === t.id,
-        onPress: () => playTrack(t, recentTracks, 'Jump back in'),
+        onPress: () => void playTrack(t, fallbackPool.slice(0, 20), 'Jump back in'),
       });
     }
 
     return items.slice(0, 8);
-  }, [playlists, tracksById, recentTracks, theme.surfaceElevated, router, playTrack, currentTrack?.id]);
+  }, [
+    playlists,
+    tracksById,
+    downloadedTracks.length,
+    localTracks.length,
+    isDesktop,
+    recentTracks,
+    recommendedTracks,
+    musicTrending,
+    router,
+    playTrack,
+    currentTrack?.id,
+  ]);
 
   const followedArtistsFeed = useMemo(() => {
     if (followedArtists.length === 0) return [];
@@ -248,7 +270,6 @@ export default function HomeScreen() {
     hiddenTrackIds,
   ]);
 
-  // Unique featured artists from followed artists + live & local catalog
   const featuredArtists = useMemo(() => {
     const map = new Map<
       string,
@@ -261,10 +282,14 @@ export default function HomeScreen() {
         isFollowed: boolean;
       }
     >();
-    const pool = [...recentTracks, ...discoveryFeed.allTracks, ...localTracks, ...Object.values(tracksById)];
+    const pool = [
+      ...recentTracks,
+      ...discoveryFeed.allTracks,
+      ...localTracks,
+      ...Object.values(tracksById),
+    ];
     const followedSet = new Set(followedArtists.map((a) => a.trim().toLowerCase()));
 
-    // First pin artists the user explicitly follows
     for (const followedName of followedArtists) {
       const key = followedName.trim().toLowerCase();
       if (!key || map.has(key)) continue;
@@ -312,21 +337,66 @@ export default function HomeScreen() {
     title: string,
     tracks: Track[],
     contextTitle: string,
-    showLiveIndicator = false
+    options?: {
+      eyebrow?: string;
+      showLiveIndicator?: boolean;
+      onShowAll?: () => void;
+    }
   ) => {
     if (tracks.length === 0) return null;
+    const cardSize = isDesktop ? 162 : 150;
+
     return (
-      <View style={styles.sectionBlock}>
+      <View style={[styles.sectionBlock, isDesktop && styles.sectionBlockDesktop]}>
         <View style={styles.sectionHeaderRow}>
-          <Text style={[styles.sectionTitle, { color: theme.text }]}>{title}</Text>
-          {showLiveIndicator && isLoadingFeed && (
-            <ActivityIndicator size="small" color={Palette.brandGreen} />
-          )}
+          <View style={styles.sectionHeadingCol}>
+            {options?.eyebrow ? (
+              <Text style={styles.sectionEyebrow}>{options.eyebrow}</Text>
+            ) : null}
+            <Text
+              style={[
+                styles.sectionTitle,
+                { color: isDesktop ? Palette.white : theme.text },
+                isDesktop && styles.sectionTitleDesktop,
+              ]}
+            >
+              {title}
+            </Text>
+          </View>
+
+          <View style={styles.sectionRightRow}>
+            {options?.showLiveIndicator && isLoadingFeed && (
+              <ActivityIndicator size="small" color={Palette.brandGreen} />
+            )}
+            {isDesktop && tracks.length > 4 && (
+              <Pressable
+                onPress={
+                  options?.onShowAll ??
+                  (() => void playTrack(tracks[0], tracks, contextTitle))
+                }
+              >
+                {({ hovered }: { hovered?: boolean }) => (
+                  <Text
+                    style={[
+                      styles.showAllText,
+                      hovered && { color: Palette.white, textDecorationLine: 'underline' },
+                    ]}
+                  >
+                    Show all
+                  </Text>
+                )}
+              </Pressable>
+            )}
+          </View>
         </View>
+
         <ScrollView
           horizontal
           showsHorizontalScrollIndicator={false}
-          contentContainerStyle={styles.horizontalList}
+          contentContainerStyle={[
+            styles.horizontalList,
+            isDesktop && styles.horizontalListDesktop,
+          ]}
         >
           {tracks.slice(0, 12).map((track) => (
             <PlaylistCard
@@ -337,8 +407,8 @@ export default function HomeScreen() {
               localArtworkUri={track.localArtworkUri}
               artworkAsset={track.artworkAsset}
               dominantColor={track.dominantColor}
-              size={isDesktop ? 172 : 150}
-              onPress={() => playTrack(track, tracks, contextTitle)}
+              size={cardSize}
+              onPress={() => void playTrack(track, tracks, contextTitle)}
             />
           ))}
         </ScrollView>
@@ -346,21 +416,31 @@ export default function HomeScreen() {
     );
   };
 
-  const renderAlbumShelf = (
-    title: string,
-    albums: typeof relatedAlbums
-  ) => {
+  const renderAlbumShelf = (title: string, albums: typeof relatedAlbums) => {
     if (albums.length === 0) return null;
+    const cardSize = isDesktop ? 162 : 150;
+
     return (
-      <View style={styles.sectionBlock}>
+      <View style={[styles.sectionBlock, isDesktop && styles.sectionBlockDesktop]}>
         <View style={styles.sectionHeaderRow}>
-          <Text style={[styles.sectionTitle, { color: theme.text }]}>{title}</Text>
+          <Text
+            style={[
+              styles.sectionTitle,
+              { color: isDesktop ? Palette.white : theme.text },
+              isDesktop && styles.sectionTitleDesktop,
+            ]}
+          >
+            {title}
+          </Text>
           {isLoadingFeed && <ActivityIndicator size="small" color={Palette.brandGreen} />}
         </View>
         <ScrollView
           horizontal
           showsHorizontalScrollIndicator={false}
-          contentContainerStyle={styles.horizontalList}
+          contentContainerStyle={[
+            styles.horizontalList,
+            isDesktop && styles.horizontalListDesktop,
+          ]}
         >
           {albums.slice(0, 10).map((album) => (
             <PlaylistCard
@@ -375,7 +455,7 @@ export default function HomeScreen() {
               localArtworkUri={album.localArtworkUri}
               artworkAsset={album.artworkAsset}
               dominantColor={album.dominantColor}
-              size={isDesktop ? 172 : 150}
+              size={cardSize}
               onPress={() =>
                 router.push({
                   pathname: '/album/[id]',
@@ -401,42 +481,23 @@ export default function HomeScreen() {
   const showMusic = effectiveFilter === 'all' || effectiveFilter === 'music';
   const showOffline = effectiveFilter === 'all' || effectiveFilter === 'offline';
 
-  const ambientColor =
-    currentTrack?.dominantColor || recentTracks[0]?.dominantColor || Palette.brandGreen;
+  const baseHomeBg = isDesktop ? '#121212' : theme.backgroundHome;
+  const ambientSeed =
+    hoveredTileColor ||
+    currentTrack?.dominantColor ||
+    recentTracks[0]?.dominantColor ||
+    '#342E59';
   const ambientTop = hexWithAlpha(
-    buildDynamicPlayerGradient(ambientColor, theme.surfaceElevated, theme.backgroundHome).top,
-    0.72
+    buildDynamicPlayerGradient(ambientSeed, '#242424', baseHomeBg).top,
+    isDesktop ? 0.36 : 0.72
   );
 
-  const heroSpotlightTrack =
-    currentTrack ??
-    followedArtistsFeed[0] ??
-    relatedTracks[0] ??
-    recommendedTracks[0] ??
-    recentTracks[0] ??
-    musicTrending[0] ??
-    null;
-
-  const heroQueuePool = useMemo(() => {
-    const merged = [
-      ...followedArtistsFeed,
-      ...relatedTracks,
-      ...recommendedTracks,
-      ...recentTracks,
-      ...musicTrending,
-    ];
-    const seen = new Set<string>();
-    return merged.filter((t) => {
-      if (seen.has(t.id)) return false;
-      seen.add(t.id);
-      return true;
-    });
-  }, [followedArtistsFeed, relatedTracks, recommendedTracks, recentTracks, musicTrending]);
+  const madeForName = profile.name?.trim() || 'You';
 
   return (
     <ScrollView
-      style={[styles.root, { backgroundColor: theme.backgroundHome }]}
-      contentContainerStyle={{ paddingBottom: 28 }}
+      style={[styles.root, { backgroundColor: baseHomeBg }]}
+      contentContainerStyle={{ paddingBottom: 32 }}
       refreshControl={
         <RefreshControl
           refreshing={isLoadingFeed || isScanningDevice}
@@ -447,19 +508,15 @@ export default function HomeScreen() {
       showsVerticalScrollIndicator={false}
     >
       <LinearGradient
-        colors={[ambientTop, theme.backgroundHome]}
+        colors={[ambientTop, baseHomeBg]}
         locations={[0, 1]}
-        style={{ paddingTop: isDesktop ? Spacing.lg : insets.top + 14, paddingBottom: Spacing.sm }}
+        style={{
+          paddingTop: isDesktop ? 16 : insets.top + 14,
+          paddingBottom: Spacing.sm,
+        }}
       >
-        {/* Top Greeting & Quick Shortcuts Bar */}
-        {isDesktop ? (
-          <View style={styles.desktopGreetingRow}>
-            <Text style={[styles.desktopGreetingTitle, { color: theme.text }]} numberOfLines={1}>
-              {getGreeting()}
-              {profile.isGuest ? '' : `, ${profile.name}`}
-            </Text>
-          </View>
-        ) : (
+        {/* Mobile Greeting Bar (Desktop omits big greeting — minimal Spotify layout) */}
+        {!isDesktop && (
           <View style={styles.greetingBar}>
             <Pressable
               onPress={openProfileDrawer}
@@ -504,8 +561,8 @@ export default function HomeScreen() {
           </View>
         )}
 
-        {/* Filter Pills */}
-        <View style={styles.topBar}>
+        {/* Filter Pills (Desktop: white active pill + translucent dark inactive pills) */}
+        <View style={[styles.topBar, isDesktop && styles.topBarDesktop]}>
           <ScrollView
             horizontal
             showsHorizontalScrollIndicator={false}
@@ -517,17 +574,35 @@ export default function HomeScreen() {
                 <Pressable
                   key={f.id}
                   onPress={() => setActiveFilter(f.id)}
-                  style={[
+                  style={({ hovered }: { hovered?: boolean }) => [
                     styles.filterPill,
-                    {
-                      backgroundColor: active ? Palette.brandGreen : theme.surfaceElevated,
-                    },
+                    isDesktop
+                      ? [
+                          styles.filterPillDesktop,
+                          active
+                            ? { backgroundColor: Palette.white }
+                            : {
+                                backgroundColor: hovered
+                                  ? 'rgba(255,255,255,0.16)'
+                                  : 'rgba(255,255,255,0.1)',
+                              },
+                        ]
+                      : {
+                          backgroundColor: active
+                            ? Palette.brandGreen
+                            : theme.surfaceElevated,
+                        },
                   ]}
                 >
                   <Text
                     style={[
                       styles.filterPillText,
-                      { color: active ? '#121212' : theme.text },
+                      isDesktop
+                        ? {
+                            color: active ? '#000000' : Palette.white,
+                            fontFamily: active ? FontFamily.semiBold : FontFamily.regular,
+                          }
+                        : { color: active ? '#121212' : theme.text },
                     ]}
                   >
                     {f.label}
@@ -538,22 +613,29 @@ export default function HomeScreen() {
           </ScrollView>
         </View>
 
-        {/* Dynamic Desktop Featured Hero Banner */}
-        {isDesktop && showMusic && (
-          <DesktopHeroBanner
-            spotlightTrack={heroSpotlightTrack}
-            queuePool={heroQueuePool}
-          />
-        )}
-
-        {/* Compact Quick Access Grid */}
-        <View style={[styles.quickGrid, isDesktop && { justifyContent: 'flex-start', gap: 12 }]}>
-          {quickTiles.slice(0, isDesktop ? 6 : 8).map((tile) => {
-            const thumbSize = isDesktop ? 68 : 54;
+        {/* Compact Quick Access Grid (Desktop: 2x4 minimal 48px horizontal cards) */}
+        <View
+          style={[
+            styles.quickGrid,
+            isDesktop && styles.quickGridDesktop,
+          ]}
+        >
+          {quickTiles.map((tile) => {
+            const thumbSize = isDesktop ? 48 : 54;
             return (
               <Pressable
                 key={tile.key}
                 onPress={tile.onPress}
+                onHoverIn={() => {
+                  if (isDesktop && tile.dominantColor) {
+                    setHoveredTileColor(tile.dominantColor);
+                  }
+                }}
+                onHoverOut={() => {
+                  if (isDesktop) {
+                    setHoveredTileColor(null);
+                  }
+                }}
                 style={({
                   hovered,
                   pressed,
@@ -562,74 +644,93 @@ export default function HomeScreen() {
                   pressed: boolean;
                 }) => [
                   styles.quickTile,
-                  { backgroundColor: theme.surfaceElevated },
-                  isDesktop && {
-                    height: 68,
-                    width: isWideDesktop ? '32.2%' : '48.8%',
-                    borderRadius: Radii.md,
-                    borderWidth: 1,
-                    borderColor: hovered
-                      ? 'rgba(255,255,255,0.16)'
-                      : 'rgba(255,255,255,0.05)',
-                  },
-                  isDesktop && hovered && { backgroundColor: 'rgba(255,255,255,0.12)' },
-                  pressed && { opacity: 0.78 },
+                  isDesktop
+                    ? [
+                        styles.quickTileDesktop,
+                        {
+                          width: isWideDesktop ? '24.1%' : '49%',
+                          backgroundColor: hovered
+                            ? 'rgba(255,255,255,0.18)'
+                            : 'rgba(255,255,255,0.08)',
+                        },
+                      ]
+                    : { backgroundColor: theme.surfaceElevated },
+                  pressed && { opacity: 0.82 },
                 ]}
               >
-                {tile.isLiked ? (
-                  <LinearGradient
-                    colors={[Palette.likedGradientStart, Palette.likedGradientEnd]}
-                    start={{ x: 0, y: 0 }}
-                    end={{ x: 1, y: 1 }}
-                    style={[styles.quickThumb, { width: thumbSize, height: thumbSize }]}
-                  >
-                    <Ionicons name="heart" size={20} color="#FFFFFF" />
-                  </LinearGradient>
-                ) : tile.artworkUrl || tile.localArtworkUri || tile.artworkAsset ? (
-                  <TrackArtwork
-                    artworkUrl={tile.artworkUrl}
-                    localArtworkUri={tile.localArtworkUri}
-                    artworkAsset={tile.artworkAsset}
-                    dominantColor={tile.dominantColor}
-                    size={thumbSize}
-                    borderRadius={0}
-                  />
-                ) : (
-                  <View
-                    style={[
-                      styles.quickThumb,
-                      { backgroundColor: tile.iconBg ?? theme.surface, width: thumbSize, height: thumbSize },
-                    ]}
-                  >
-                    <Ionicons name={tile.iconName ?? 'musical-notes'} size={20} color="#FFFFFF" />
-                  </View>
-                )}
+                {({ hovered }: { hovered?: boolean }) => (
+                  <>
+                    {tile.isLiked ? (
+                      <LinearGradient
+                        colors={['#450AF5', '#8E8FFA', '#C4EFD9']}
+                        start={{ x: 0, y: 0 }}
+                        end={{ x: 1, y: 1 }}
+                        style={[styles.quickThumb, { width: thumbSize, height: thumbSize }]}
+                      >
+                        <Ionicons name="heart" size={18} color="#FFFFFF" />
+                      </LinearGradient>
+                    ) : tile.artworkUrl || tile.localArtworkUri || tile.artworkAsset ? (
+                      <TrackArtwork
+                        artworkUrl={tile.artworkUrl}
+                        localArtworkUri={tile.localArtworkUri}
+                        artworkAsset={tile.artworkAsset}
+                        dominantColor={tile.dominantColor}
+                        size={thumbSize}
+                        borderRadius={0}
+                      />
+                    ) : (
+                      <View
+                        style={[
+                          styles.quickThumb,
+                          {
+                            backgroundColor: tile.iconBg ?? theme.surface,
+                            width: thumbSize,
+                            height: thumbSize,
+                          },
+                        ]}
+                      >
+                        <Ionicons
+                          name={tile.iconName ?? 'musical-notes'}
+                          size={19}
+                          color={tile.key === 'downloads' ? Palette.brandGreen : '#FFFFFF'}
+                        />
+                      </View>
+                    )}
 
-                <View style={styles.quickTitleWrap}>
-                  <View style={styles.quickTitleRow}>
-                    {tile.isActive && <PlayingEqualizer active isPlaying={isPlaying} />}
-                    <Text
-                      style={[
-                        styles.quickTitle,
-                        isDesktop && { fontSize: 14 },
-                        { color: tile.isActive ? Palette.brandGreen : theme.text, flexShrink: 1 },
-                      ]}
-                      numberOfLines={2}
-                    >
-                      {tile.title}
-                    </Text>
-                  </View>
-                </View>
+                    <View style={styles.quickTitleWrap}>
+                      <View style={styles.quickTitleRow}>
+                        {tile.isActive && <PlayingEqualizer active isPlaying={isPlaying} />}
+                        <Text
+                          style={[
+                            styles.quickTitle,
+                            isDesktop && styles.quickTitleDesktop,
+                            {
+                              color: tile.isActive
+                                ? Palette.brandGreen
+                                : isDesktop
+                                  ? Palette.white
+                                  : theme.text,
+                              flexShrink: 1,
+                            },
+                          ]}
+                          numberOfLines={2}
+                        >
+                          {tile.title}
+                        </Text>
+                      </View>
+                    </View>
 
-                {isDesktop && (
-                  <View style={styles.quickPlayBubble}>
-                    <Ionicons
-                      name={tile.isActive && isPlaying ? 'pause' : 'play'}
-                      size={14}
-                      color="#08080C"
-                      style={!(tile.isActive && isPlaying) ? { marginLeft: 1 } : undefined}
-                    />
-                  </View>
+                    {isDesktop && (hovered || (tile.isActive && isPlaying)) && (
+                      <View style={styles.quickPlayBubble}>
+                        <Ionicons
+                          name={tile.isActive && isPlaying ? 'pause' : 'play'}
+                          size={15}
+                          color="#000000"
+                          style={!(tile.isActive && isPlaying) ? { marginLeft: 1.5 } : undefined}
+                        />
+                      </View>
+                    )}
+                  </>
                 )}
               </Pressable>
             );
@@ -642,58 +743,92 @@ export default function HomeScreen() {
         <HomeFeedSkeleton />
       )}
 
-      {/* Horizontal Shelves */}
-      {showMusic && renderCardShelf('Picked for you', recommendedTracks, 'Picked for you')}
-
+      {/* Made For <Name> / Picked For You */}
       {showMusic &&
         renderCardShelf(
-          'From artists you follow',
-          followedArtistsFeed,
-          'From artists you follow',
-          true
+          isDesktop ? madeForName : 'Picked for you',
+          recommendedTracks,
+          isDesktop ? `Made For ${madeForName}` : 'Picked for you',
+          isDesktop ? { eyebrow: 'Made For' } : undefined
         )}
 
-      {showMusic && renderCardShelf(relatedSongsTitle, relatedTracks, 'Related to your listening', true)}
+      {/* Jump Back In */}
+      {showMusic &&
+        renderCardShelf('Jump back in', recentTracks, 'Jump back in', {
+          onShowAll: () => router.push('/recents' as never),
+        })}
+
+      {showMusic &&
+        renderCardShelf('From artists you follow', followedArtistsFeed, 'From artists you follow', {
+          showLiveIndicator: true,
+        })}
+
+      {showMusic &&
+        renderCardShelf(relatedSongsTitle, relatedTracks, 'Related to your listening', {
+          showLiveIndicator: true,
+        })}
 
       {showMusic && renderAlbumShelf('Related albums', relatedAlbums)}
 
-      {showMusic && renderCardShelf('Trending Now', musicTrending, 'Trending Now', true)}
-
-      {showMusic && renderCardShelf('Jump back in', recentTracks, 'Jump back in')}
+      {showMusic &&
+        renderCardShelf('Trending Now', musicTrending, 'Trending Now', {
+          showLiveIndicator: true,
+        })}
 
       {showMusic && renderCardShelf('Free & Downloadable (CC)', ccTracks, 'Free Creative Commons')}
 
-      {showOffline && (
-        offlinePool.length > 0 ? (
-          renderCardShelf('Available Offline', offlinePool, 'Available Offline')
+      {showOffline &&
+        (offlinePool.length > 0 ? (
+          renderCardShelf('Available Offline', offlinePool, 'Available Offline', {
+            onShowAll: () => router.push('/downloads'),
+          })
         ) : effectiveFilter === 'offline' ? (
           <View style={styles.sectionBlock}>
-            <Text style={[styles.sectionTitle, { color: theme.text }]}>Available Offline</Text>
+            <Text
+              style={[
+                styles.sectionTitle,
+                { color: isDesktop ? Palette.white : theme.text },
+              ]}
+            >
+              Available Offline
+            </Text>
             <Text style={[styles.emptyHint, { color: theme.textSecondary }]}>
               No downloaded or local device tracks yet. Download Creative Commons tracks or import local audio files in Your Library.
             </Text>
           </View>
-        ) : null
-      )}
+        ) : null)}
 
       {/* Circular Artists Shelf */}
       {!offlineOnly && showMusic && featuredArtists.length > 0 && (
-        <View style={styles.sectionBlock}>
-          <Text style={[styles.sectionTitle, { color: theme.text }]}>Artists for you</Text>
+        <View style={[styles.sectionBlock, isDesktop && styles.sectionBlockDesktop]}>
+          <View style={styles.sectionHeaderRow}>
+            <Text
+              style={[
+                styles.sectionTitle,
+                { color: isDesktop ? Palette.white : theme.text },
+                isDesktop && styles.sectionTitleDesktop,
+              ]}
+            >
+              Artists for you
+            </Text>
+          </View>
           <ScrollView
             horizontal
             showsHorizontalScrollIndicator={false}
-            contentContainerStyle={styles.horizontalList}
+            contentContainerStyle={[
+              styles.horizontalList,
+              isDesktop && styles.horizontalListDesktop,
+            ]}
           >
             {featuredArtists.map((artist) => (
               <PlaylistCard
                 key={artist.id}
                 title={artist.name}
-                subtitle={artist.isFollowed ? 'Following' : undefined}
+                subtitle={artist.isFollowed ? 'Following' : 'Artist'}
                 artworkUrl={artist.artworkUrl}
                 localArtworkUri={artist.localArtworkUri}
                 dominantColor={artist.color}
-                size={isDesktop ? 138 : 118}
+                size={isDesktop ? 150 : 118}
                 circular
                 onPress={() =>
                   router.push({
@@ -733,15 +868,6 @@ const styles = StyleSheet.create({
     fontSize: 20,
     letterSpacing: -0.4,
   },
-  desktopGreetingRow: {
-    paddingHorizontal: Spacing.lg,
-    marginBottom: Spacing.md,
-  },
-  desktopGreetingTitle: {
-    fontFamily: FontFamily.bold,
-    fontSize: 30,
-    letterSpacing: -0.7,
-  },
   quickActionsRow: {
     flexDirection: 'row',
     alignItems: 'center',
@@ -761,6 +887,10 @@ const styles = StyleSheet.create({
     marginBottom: Spacing.md,
     gap: 10,
   },
+  topBarDesktop: {
+    paddingHorizontal: 24,
+    marginBottom: 14,
+  },
   filterPillsRow: {
     flexDirection: 'row',
     alignItems: 'center',
@@ -770,6 +900,10 @@ const styles = StyleSheet.create({
     paddingHorizontal: 15,
     paddingVertical: 7,
     borderRadius: Radii.pill,
+  },
+  filterPillDesktop: {
+    paddingHorizontal: 13,
+    paddingVertical: 6,
   },
   filterPillText: {
     fontFamily: FontFamily.medium,
@@ -782,6 +916,11 @@ const styles = StyleSheet.create({
     paddingHorizontal: Spacing.lg,
     gap: 8,
   },
+  quickGridDesktop: {
+    paddingHorizontal: 24,
+    justifyContent: 'flex-start',
+    gap: 8,
+  },
   quickTile: {
     width: '48.8%',
     height: 54,
@@ -789,6 +928,10 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'center',
     overflow: 'hidden',
+  },
+  quickTileDesktop: {
+    height: 48,
+    borderRadius: 4,
   },
   quickThumb: {
     width: 54,
@@ -811,24 +954,46 @@ const styles = StyleSheet.create({
     fontSize: 12.5,
     lineHeight: 16,
   },
+  quickTitleDesktop: {
+    fontSize: 13.5,
+    lineHeight: 17,
+  },
   quickPlayBubble: {
-    width: 30,
-    height: 30,
-    borderRadius: 15,
+    width: 32,
+    height: 32,
+    borderRadius: 16,
     backgroundColor: Palette.brandGreen,
     alignItems: 'center',
     justifyContent: 'center',
-    marginRight: 12,
+    marginRight: 8,
+    shadowColor: '#000000',
+    shadowOffset: { width: 0, height: 4 },
+    shadowOpacity: 0.35,
+    shadowRadius: 8,
+    elevation: 5,
   },
   sectionBlock: {
     marginTop: Spacing.xl,
   },
+  sectionBlockDesktop: {
+    marginTop: 26,
+  },
   sectionHeaderRow: {
     flexDirection: 'row',
-    alignItems: 'center',
+    alignItems: 'flex-end',
     justifyContent: 'space-between',
-    paddingRight: Spacing.lg,
-    marginBottom: Spacing.md,
+    paddingRight: 24,
+    marginBottom: 8,
+  },
+  sectionHeadingCol: {
+    flex: 1,
+    gap: 2,
+  },
+  sectionEyebrow: {
+    fontFamily: FontFamily.regular,
+    fontSize: 12,
+    color: '#B3B3B3',
+    paddingHorizontal: 24,
   },
   sectionTitle: {
     fontFamily: FontFamily.bold,
@@ -836,8 +1001,26 @@ const styles = StyleSheet.create({
     letterSpacing: -0.4,
     paddingHorizontal: Spacing.lg,
   },
+  sectionTitleDesktop: {
+    fontSize: 23,
+    letterSpacing: -0.5,
+    paddingHorizontal: 24,
+  },
+  sectionRightRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 10,
+  },
+  showAllText: {
+    fontFamily: FontFamily.bold,
+    fontSize: 13,
+    color: '#B3B3B3',
+  },
   horizontalList: {
     paddingHorizontal: Spacing.lg,
+  },
+  horizontalListDesktop: {
+    paddingHorizontal: 12,
   },
   emptyHint: {
     fontFamily: FontFamily.regular,
