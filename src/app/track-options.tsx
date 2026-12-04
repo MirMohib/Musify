@@ -15,6 +15,7 @@ import { AddToPlaylistModal } from '@/components/PlaylistModal';
 import { SleepTimerSheet } from '@/components/SleepTimerSheet';
 import { TrackArtwork } from '@/components/TrackArtwork';
 import { FontFamily, Palette, Spacing } from '@/constants/theme';
+import { useIsDesktop } from '@/hooks/useIsDesktop';
 import { isTrackDownloadable } from '@/services/sources/sourceRegistry';
 import { useDownloadStore } from '@/store/useDownloadStore';
 import { useLibraryStore } from '@/store/useLibraryStore';
@@ -30,6 +31,7 @@ export default function TrackOptionsScreen() {
   const router = useRouter();
   const insets = useSafeAreaInsets();
   const theme = useAppTheme();
+  const { isDesktop } = useIsDesktop();
 
   const tracksById = useLibraryStore((s) => s.tracksById);
   const likedTrackIds = useLibraryStore((s) => s.likedTrackIds);
@@ -54,11 +56,18 @@ export default function TrackOptionsScreen() {
 
   if (!track) {
     return (
-      <View style={[styles.root, { backgroundColor: theme.background, paddingTop: insets.top + 24 }]}>
-        <Text style={[styles.title, { color: theme.text }]}>Track not found</Text>
-        <Pressable onPress={() => router.back()} style={styles.closeBtn}>
-          <Text style={[styles.closeText, { color: theme.text }]}>Close</Text>
-        </Pressable>
+      <View
+        style={[
+          isDesktop ? styles.desktopBackdrop : styles.root,
+          !isDesktop && { backgroundColor: theme.background, paddingTop: insets.top + 24 },
+        ]}
+      >
+        <View style={isDesktop ? styles.desktopDialog : undefined}>
+          <Text style={[styles.title, { color: Palette.white }]}>Track not found</Text>
+          <Pressable onPress={() => router.back()} style={styles.closeBtn}>
+            <Text style={[styles.closeText, { color: Palette.white }]}>Close</Text>
+          </Pressable>
+        </View>
       </View>
     );
   }
@@ -75,50 +84,23 @@ export default function TrackOptionsScreen() {
     onPress: () => void;
   }[] = [
     {
-      icon: isLiked ? 'heart' : 'heart-outline',
-      label: isLiked ? 'Liked' : 'Like',
-      color: isLiked ? Palette.brandGreen : theme.text,
+      icon: isLiked ? 'checkmark-circle' : 'add-circle-outline',
+      label: isLiked ? 'Remove from Liked Songs' : 'Save to Liked Songs',
+      color: isLiked ? Palette.brandGreen : isDesktop ? Palette.white : theme.text,
       onPress: async () => {
         await toggleLike(track);
         router.back();
       },
     },
-    ...(canDownload
-      ? [
-          {
-            icon: (isDownloaded ? 'trash-outline' : 'arrow-down-circle-outline') as keyof typeof Ionicons.glyphMap,
-            label: isDownloaded ? 'Remove download' : 'Download for offline',
-            color: isDownloaded ? Palette.brandGreen : theme.text,
-            onPress: async () => {
-              if (isDownloaded) {
-                await deleteDownload(track.id);
-              } else {
-                downloadTrack(track).catch((e) =>
-                  Alert.alert('Download Error', e instanceof Error ? e.message : 'Failed')
-                );
-              }
-              router.back();
-            },
-          },
-        ]
-      : []),
     {
-      icon: 'remove-circle-outline',
-      label: 'Hide song',
-      onPress: () => {
-        hideTrack(track.id);
-        router.back();
-      },
-    },
-    {
-      icon: 'add-circle-outline',
+      icon: 'add-outline',
       label: 'Add to playlist',
       onPress: () => setShowPlaylistPicker(true),
     },
     ...(playlistId
       ? [
           {
-            icon: 'remove-outline' as keyof typeof Ionicons.glyphMap,
+            icon: 'trash-outline' as keyof typeof Ionicons.glyphMap,
             label: 'Remove from this playlist',
             onPress: async () => {
               await removeTrackFromPlaylist(playlistId, track.id);
@@ -135,15 +117,43 @@ export default function TrackOptionsScreen() {
         router.back();
       },
     },
+    ...(canDownload
+      ? [
+          {
+            icon: (isDownloaded
+              ? 'checkmark-circle'
+              : 'arrow-down-circle-outline') as keyof typeof Ionicons.glyphMap,
+            label: isDownloaded ? 'Remove offline download' : 'Download for offline',
+            color: isDownloaded ? Palette.brandGreen : isDesktop ? Palette.white : theme.text,
+            onPress: async () => {
+              if (isDownloaded) {
+                await deleteDownload(track.id);
+              } else {
+                downloadTrack(track).catch((e) =>
+                  Alert.alert('Download Error', e instanceof Error ? e.message : 'Failed')
+                );
+              }
+              router.back();
+            },
+          },
+        ]
+      : []),
     {
-      icon: 'share-outline',
-      label: 'Share',
-      onPress: () =>
-        router.replace({ pathname: '/share', params: { trackId: track.id } }),
+      icon: 'person-outline',
+      label: 'Go to artist',
+      onPress: () => {
+        router.replace({
+          pathname: '/artist/[id]',
+          params: {
+            id: track.artistId || track.artist,
+            name: track.artist,
+          },
+        });
+      },
     },
     {
       icon: 'disc-outline',
-      label: 'View album',
+      label: 'Go to album',
       onPress: () => {
         router.replace({
           pathname: '/album/[id]',
@@ -156,21 +166,14 @@ export default function TrackOptionsScreen() {
       },
     },
     {
-      icon: 'person-outline',
-      label: 'View artist',
-      onPress: () => {
-        router.replace({
-          pathname: '/artist/[id]',
-          params: {
-            id: track.artistId || track.artist,
-            name: track.artist,
-          },
-        });
-      },
+      icon: 'share-outline',
+      label: 'Share',
+      onPress: () =>
+        router.replace({ pathname: '/share', params: { trackId: track.id } }),
     },
     {
       icon: 'information-circle-outline',
-      label: 'Song credits',
+      label: 'Show credits',
       onPress: () => {
         Alert.alert(
           'Song Credits',
@@ -185,16 +188,109 @@ export default function TrackOptionsScreen() {
     {
       icon: 'repeat',
       label: `Repeat: ${repeatMode === 'off' ? 'Off' : repeatMode === 'all' ? 'All' : 'One'}`,
-      color: repeatMode !== 'off' ? Palette.brandGreen : theme.text,
+      color: repeatMode !== 'off' ? Palette.brandGreen : isDesktop ? Palette.white : theme.text,
       onPress: () => cycleRepeatMode(),
     },
     {
       icon: 'timer-outline',
       label: sleepTimerMode === 'off' ? 'Sleep timer' : 'Sleep timer (Active)',
-      color: sleepTimerMode !== 'off' ? Palette.brandGreen : theme.text,
+      color:
+        sleepTimerMode !== 'off' ? Palette.brandGreen : isDesktop ? Palette.white : theme.text,
       onPress: () => setShowSleepTimer(true),
     },
+    {
+      icon: 'remove-circle-outline',
+      label: 'Hide song',
+      onPress: () => {
+        hideTrack(track.id);
+        router.back();
+      },
+    },
   ];
+
+  if (isDesktop) {
+    return (
+      <View style={styles.desktopBackdrop}>
+        <Pressable
+          style={StyleSheet.absoluteFill}
+          onPress={() => router.back()}
+          accessibilityLabel="Close track options"
+        />
+
+        <View style={styles.desktopDialog}>
+          <View style={styles.desktopHeader}>
+            <TrackArtwork
+              artworkUrl={track.artworkUrl}
+              localArtworkUri={track.localArtworkUri}
+              artworkAsset={track.artworkAsset}
+              dominantColor={track.dominantColor}
+              size={48}
+              borderRadius={4}
+            />
+            <View style={{ flex: 1, minWidth: 0 }}>
+              <Text style={styles.desktopTitle} numberOfLines={1}>
+                {track.title}
+              </Text>
+              <Text style={styles.desktopArtist} numberOfLines={1}>
+                {track.artist} • {getSourceLabel(track.sourceId)}
+              </Text>
+            </View>
+            <Pressable
+              onPress={() => router.back()}
+              hitSlop={8}
+              style={({ hovered }: { hovered?: boolean }) => [
+                styles.desktopCloseIcon,
+                hovered && { backgroundColor: 'rgba(255,255,255,0.1)' },
+              ]}
+              accessibilityLabel="Close"
+            >
+              <Ionicons name="close" size={19} color="#B3B3B3" />
+            </Pressable>
+          </View>
+
+          <ScrollView
+            style={styles.desktopScroll}
+            contentContainerStyle={styles.desktopMenuList}
+            showsVerticalScrollIndicator={false}
+          >
+            {actions.map((item) => (
+              <Pressable
+                key={item.label}
+                onPress={item.onPress}
+                style={({ hovered, pressed }: { hovered?: boolean; pressed: boolean }) => [
+                  styles.desktopMenuRow,
+                  hovered && styles.desktopMenuRowHover,
+                  pressed && { opacity: 0.78 },
+                ]}
+              >
+                <Ionicons name={item.icon} size={19} color={item.color ?? '#D4D4D4'} />
+                <Text
+                  style={[
+                    styles.desktopMenuLabel,
+                    { color: item.color ?? Palette.white },
+                  ]}
+                  numberOfLines={1}
+                >
+                  {item.label}
+                </Text>
+              </Pressable>
+            ))}
+          </ScrollView>
+        </View>
+
+        <AddToPlaylistModal
+          visible={showPlaylistPicker}
+          track={track}
+          onClose={() => setShowPlaylistPicker(false)}
+        />
+
+        <SleepTimerSheet
+          visible={showSleepTimer}
+          onClose={() => setShowSleepTimer(false)}
+        />
+      </View>
+    );
+  }
 
   return (
     <View style={[styles.root, { backgroundColor: theme.background }]}>
@@ -261,6 +357,78 @@ export default function TrackOptionsScreen() {
 
 const styles = StyleSheet.create({
   root: { flex: 1 },
+  desktopBackdrop: {
+    flex: 1,
+    backgroundColor: 'rgba(0,0,0,0.65)',
+    alignItems: 'center',
+    justifyContent: 'center',
+    padding: 24,
+  },
+  desktopDialog: {
+    width: '100%',
+    maxWidth: 400,
+    maxHeight: '84%',
+    backgroundColor: '#282828',
+    borderRadius: 10,
+    borderWidth: 1,
+    borderColor: 'rgba(255,255,255,0.08)',
+    overflow: 'hidden',
+    shadowColor: '#000000',
+    shadowOffset: { width: 0, height: 14 },
+    shadowOpacity: 0.58,
+    shadowRadius: 28,
+    elevation: 18,
+  },
+  desktopHeader: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 12,
+    padding: 14,
+    borderBottomWidth: 1,
+    borderBottomColor: 'rgba(255,255,255,0.09)',
+  },
+  desktopTitle: {
+    fontFamily: FontFamily.bold,
+    fontSize: 15,
+    color: Palette.white,
+  },
+  desktopArtist: {
+    fontFamily: FontFamily.regular,
+    fontSize: 12.5,
+    color: '#B3B3B3',
+    marginTop: 2,
+  },
+  desktopCloseIcon: {
+    width: 30,
+    height: 30,
+    borderRadius: 15,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  desktopScroll: {
+    flexGrow: 0,
+  },
+  desktopMenuList: {
+    padding: 6,
+  },
+  desktopMenuRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 12,
+    paddingVertical: 10,
+    paddingHorizontal: 12,
+    borderRadius: 4,
+  },
+  desktopMenuRowHover: {
+    backgroundColor: 'rgba(255,255,255,0.1)',
+  },
+  desktopMenuLabel: {
+    fontFamily: FontFamily.medium,
+    fontSize: 14,
+    flex: 1,
+  },
+
+  // Mobile styles
   content: {
     paddingHorizontal: Spacing.xl,
   },

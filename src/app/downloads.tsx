@@ -15,6 +15,7 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { DockedMiniPlayerFooter } from '@/components/DockedMiniPlayerFooter';
 import { TrackArtwork } from '@/components/TrackArtwork';
 import { FontFamily, Palette, Radii, Spacing } from '@/constants/theme';
+import { useIsDesktop } from '@/hooks/useIsDesktop';
 import { useDownloadStore } from '@/store/useDownloadStore';
 import { useLibraryStore } from '@/store/useLibraryStore';
 import { usePlayerStore } from '@/store/usePlayerStore';
@@ -25,6 +26,7 @@ export default function DownloadsScreen() {
   const router = useRouter();
   const insets = useSafeAreaInsets();
   const theme = useAppTheme();
+  const { isDesktop } = useIsDesktop();
 
   const settings = useSettingsStore((s) => s.settings);
   const updateSettings = useSettingsStore((s) => s.updateSettings);
@@ -60,17 +62,36 @@ export default function DownloadsScreen() {
   };
 
   return (
-    <View style={[styles.root, { backgroundColor: theme.background, paddingTop: insets.top + 8 }]}>
-      <View style={styles.header}>
-        <Pressable onPress={() => router.back()} hitSlop={10}>
-          <Ionicons name="chevron-back" size={24} color={theme.text} />
-        </Pressable>
-        <Text style={[styles.headerTitle, { color: theme.text }]}>Downloads &amp; Offline</Text>
-        <View style={{ width: 24 }} />
-      </View>
+    <View
+      style={[
+        styles.root,
+        {
+          backgroundColor: isDesktop ? '#121212' : theme.background,
+          paddingTop: isDesktop ? 24 : insets.top + 8,
+        },
+      ]}
+    >
+      {!isDesktop && (
+        <View style={styles.header}>
+          <Pressable onPress={() => router.back()} hitSlop={10}>
+            <Ionicons name="chevron-back" size={24} color={theme.text} />
+          </Pressable>
+          <Text style={[styles.headerTitle, { color: theme.text }]}>Downloads &amp; Offline</Text>
+          <View style={{ width: 24 }} />
+        </View>
+      )}
 
-      <ScrollView contentContainerStyle={styles.content} showsVerticalScrollIndicator={false}>
-        <View style={[styles.card, { backgroundColor: theme.surfaceElevated }]}>
+      <ScrollView
+        contentContainerStyle={[
+          styles.content,
+          isDesktop && styles.contentDesktop,
+        ]}
+        showsVerticalScrollIndicator={false}
+      >
+        {isDesktop && (
+          <Text style={styles.desktopPageTitle}>Downloads &amp; Offline</Text>
+        )}
+        <View style={[styles.card, { backgroundColor: isDesktop ? '#1F1F1F' : theme.surfaceElevated }]}>
           <View style={styles.switchRow}>
             <View style={{ flex: 1, paddingRight: 12 }}>
               <Text style={[styles.cardTitle, { color: theme.text }]}>Offline only mode</Text>
@@ -87,7 +108,7 @@ export default function DownloadsScreen() {
           </View>
         </View>
 
-        <View style={[styles.card, { backgroundColor: theme.surfaceElevated }]}>
+        <View style={[styles.card, { backgroundColor: isDesktop ? '#1F1F1F' : theme.surfaceElevated }]}>
           <View style={styles.storageTop}>
             <Text style={[styles.cardTitle, { color: theme.text }]}>Storage usage</Text>
             <Text style={[styles.storageNums, { color: theme.textSecondary }]}>
@@ -259,6 +280,20 @@ const styles = StyleSheet.create({
     paddingHorizontal: Spacing.lg,
     paddingBottom: 24,
     gap: 14,
+  },
+  contentDesktop: {
+    width: '100%',
+    maxWidth: 780,
+    alignSelf: 'center',
+    paddingHorizontal: 32,
+    paddingBottom: 36,
+  },
+  desktopPageTitle: {
+    fontFamily: FontFamily.bold,
+    fontSize: 32,
+    letterSpacing: -0.8,
+    color: Palette.white,
+    marginBottom: 8,
   },
   card: {
     borderRadius: Radii.lg,

@@ -15,6 +15,7 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { SleepTimerSheet } from '@/components/SleepTimerSheet';
 import { TrackArtwork } from '@/components/TrackArtwork';
 import { FontFamily, Palette, Radii, Spacing } from '@/constants/theme';
+import { useIsDesktop } from '@/hooks/useIsDesktop';
 import { usePlayerStore } from '@/store/usePlayerStore';
 import { useAppTheme, useSettingsStore } from '@/store/useSettingsStore';
 
@@ -22,6 +23,7 @@ export default function QueueScreen() {
   const router = useRouter();
   const insets = useSafeAreaInsets();
   const theme = useAppTheme();
+  const { isDesktop } = useIsDesktop();
 
   const currentTrack = usePlayerStore((s) => s.currentTrack);
   const queue = usePlayerStore((s) => s.queue);
@@ -47,48 +49,74 @@ export default function QueueScreen() {
     .map((track, idx) => ({ track, idx }))
     .filter(({ idx }) => idx > currentIndex);
 
-  const sheetBg = theme.isDark ? '#1B1B1B' : theme.surface;
-  const tileBg = theme.isDark ? '#2A2A2A' : theme.surfaceElevated;
+  const sheetBg = isDesktop ? '#242424' : theme.isDark ? '#1B1B1B' : theme.surface;
+  const tileBg = isDesktop ? '#333333' : theme.isDark ? '#2A2A2A' : theme.surfaceElevated;
   const timerActive = sleepTimerMode !== 'off';
 
   return (
-    <View style={styles.backdrop}>
+    <View style={[styles.backdrop, isDesktop && styles.backdropDesktop]}>
       <Pressable
-        style={styles.dismissArea}
+        style={isDesktop ? StyleSheet.absoluteFill : styles.dismissArea}
         onPress={() => router.back()}
         accessibilityLabel="Close queue"
       />
 
       <View
         style={[
-          styles.sheet,
+          isDesktop ? styles.dialogDesktop : styles.sheet,
           {
             backgroundColor: sheetBg,
-            paddingBottom: Math.max(insets.bottom, 14),
+            paddingBottom: isDesktop ? 16 : Math.max(insets.bottom, 14),
           },
         ]}
       >
-        <View
-          style={[
-            styles.handle,
-            { backgroundColor: theme.isDark ? 'rgba(255,255,255,0.32)' : 'rgba(0,0,0,0.22)' },
-          ]}
-        />
+        {!isDesktop && (
+          <View
+            style={[
+              styles.handle,
+              {
+                backgroundColor: theme.isDark
+                  ? 'rgba(255,255,255,0.32)'
+                  : 'rgba(0,0,0,0.22)',
+              },
+            ]}
+          />
+        )}
 
         {/* Header */}
         <View style={styles.header}>
-          <View style={{ flex: 1 }}>
-            <Text style={[styles.headerTitle, { color: theme.text }]}>Queue</Text>
-            <Text style={[styles.headerSub, { color: theme.textSecondary }]} numberOfLines={1}>
+          <View style={{ flex: 1, minWidth: 0 }}>
+            <Text style={[styles.headerTitle, { color: isDesktop ? Palette.white : theme.text }]}>
+              Queue
+            </Text>
+            <Text
+              style={[styles.headerSub, { color: isDesktop ? '#B3B3B3' : theme.textSecondary }]}
+              numberOfLines={1}
+            >
               Playing {contextTitle || currentTrack?.album || 'Queue'}
             </Text>
           </View>
 
-          {upcoming.length > 0 && (
-            <Pressable onPress={clearUpcomingQueue} hitSlop={10}>
-              <Text style={styles.clearBtn}>Clear</Text>
-            </Pressable>
-          )}
+          <View style={styles.headerRight}>
+            {upcoming.length > 0 && (
+              <Pressable onPress={clearUpcomingQueue} hitSlop={10}>
+                <Text style={styles.clearBtn}>Clear</Text>
+              </Pressable>
+            )}
+            {isDesktop && (
+              <Pressable
+                onPress={() => router.back()}
+                hitSlop={8}
+                style={({ hovered }: { hovered?: boolean }) => [
+                  styles.closeIconBtn,
+                  hovered && { backgroundColor: 'rgba(255,255,255,0.1)' },
+                ]}
+                accessibilityLabel="Close queue"
+              >
+                <Ionicons name="close" size={19} color="#B3B3B3" />
+              </Pressable>
+            )}
+          </View>
         </View>
 
         <FlatList
@@ -111,11 +139,17 @@ export default function QueueScreen() {
                     size={46}
                     borderRadius={4}
                   />
-                  <View style={{ flex: 1 }}>
-                    <Text style={[styles.nowTitle, { color: Palette.brandGreen }]} numberOfLines={1}>
+                  <View style={{ flex: 1, minWidth: 0 }}>
+                    <Text
+                      style={[styles.nowTitle, { color: Palette.brandGreen }]}
+                      numberOfLines={1}
+                    >
                       {currentTrack.title}
                     </Text>
-                    <Text style={[styles.nowSub, { color: theme.textSecondary }]} numberOfLines={1}>
+                    <Text
+                      style={[styles.nowSub, { color: isDesktop ? '#B3B3B3' : theme.textSecondary }]}
+                      numberOfLines={1}
+                    >
                       {currentTrack.artist}
                     </Text>
                   </View>
@@ -127,14 +161,14 @@ export default function QueueScreen() {
                     }}
                     style={[
                       styles.nowPlayBtn,
-                      { backgroundColor: theme.isDark ? Palette.white : theme.text },
+                      { backgroundColor: Palette.white },
                     ]}
                     accessibilityLabel={isPlaying ? 'Pause' : 'Play'}
                   >
                     <Ionicons
                       name={isPlaying ? 'pause' : 'play'}
                       size={18}
-                      color={theme.isDark ? '#121212' : Palette.white}
+                      color="#121212"
                       style={!isPlaying ? { marginLeft: 2 } : undefined}
                     />
                   </Pressable>
@@ -145,14 +179,14 @@ export default function QueueScreen() {
                 {shuffle && (
                   <Ionicons name="shuffle" size={16} color={theme.textSecondary} />
                 )}
-                <Text style={[styles.sectionHeading, { color: theme.textSecondary }]}>
+                <Text style={[styles.sectionHeading, { color: isDesktop ? '#B3B3B3' : theme.textSecondary }]}>
                   {shuffle ? 'Shuffling from:' : `Next from: ${contextTitle || 'Queue'}`}
                 </Text>
               </View>
             </View>
           }
           ListEmptyComponent={
-            <Text style={[styles.emptyText, { color: theme.textSecondary }]}>
+            <Text style={[styles.emptyText, { color: isDesktop ? '#B3B3B3' : theme.textSecondary }]}>
               {autoplaySimilar
                 ? 'Endless Mix is active — similar tracks will queue automatically when this song finishes.'
                 : 'No upcoming tracks in queue. Add tracks from Search or Track Options.'}
@@ -169,14 +203,20 @@ export default function QueueScreen() {
                   localArtworkUri={item.track.localArtworkUri}
                   artworkAsset={item.track.artworkAsset}
                   dominantColor={item.track.dominantColor}
-                  size={44}
+                  size={42}
                   borderRadius={4}
                 />
-                <View style={{ flex: 1 }}>
-                  <Text style={[styles.qTitle, { color: theme.text }]} numberOfLines={1}>
+                <View style={{ flex: 1, minWidth: 0 }}>
+                  <Text
+                    style={[styles.qTitle, { color: isDesktop ? Palette.white : theme.text }]}
+                    numberOfLines={1}
+                  >
                     {item.track.title}
                   </Text>
-                  <Text style={[styles.qSub, { color: theme.textSecondary }]} numberOfLines={1}>
+                  <Text
+                    style={[styles.qSub, { color: isDesktop ? '#B3B3B3' : theme.textSecondary }]}
+                    numberOfLines={1}
+                  >
                     {item.track.artist}
                   </Text>
                 </View>
@@ -188,21 +228,21 @@ export default function QueueScreen() {
                   hitSlop={8}
                   accessibilityLabel="Move track up"
                 >
-                  <Ionicons name="chevron-up" size={18} color={theme.textSecondary} />
+                  <Ionicons name="chevron-up" size={18} color="#9E9E9E" />
                 </Pressable>
                 <Pressable
                   onPress={() => moveQueueItem(item.idx, Math.min(queue.length - 1, item.idx + 1))}
                   hitSlop={8}
                   accessibilityLabel="Move track down"
                 >
-                  <Ionicons name="chevron-down" size={18} color={theme.textSecondary} />
+                  <Ionicons name="chevron-down" size={18} color="#9E9E9E" />
                 </Pressable>
                 <Pressable
                   onPress={() => removeFromQueue(item.idx)}
                   hitSlop={8}
                   accessibilityLabel="Remove from queue"
                 >
-                  <Ionicons name="close-circle-outline" size={20} color={theme.textSecondary} />
+                  <Ionicons name="close-circle-outline" size={20} color="#9E9E9E" />
                 </Pressable>
               </View>
             </View>
@@ -210,7 +250,12 @@ export default function QueueScreen() {
         />
 
         {/* Sticky Bottom Shuffle + Timer Bar */}
-        <View style={[styles.bottomBar, { borderTopColor: theme.border }]}>
+        <View
+          style={[
+            styles.bottomBar,
+            { borderTopColor: isDesktop ? 'rgba(255,255,255,0.1)' : theme.border },
+          ]}
+        >
           <Pressable
             onPress={() => {
               Haptics.selectionAsync().catch(() => {});
@@ -221,13 +266,13 @@ export default function QueueScreen() {
           >
             <Ionicons
               name="shuffle"
-              size={22}
-              color={shuffle ? Palette.brandGreen : theme.text}
+              size={20}
+              color={shuffle ? Palette.brandGreen : Palette.white}
             />
             <Text
               style={[
                 styles.bottomBtnLabel,
-                { color: shuffle ? Palette.brandGreen : theme.textSecondary },
+                { color: shuffle ? Palette.brandGreen : '#B3B3B3' },
               ]}
             >
               Shuffle
@@ -244,13 +289,13 @@ export default function QueueScreen() {
           >
             <Ionicons
               name="infinite"
-              size={22}
-              color={autoplaySimilar ? Palette.brandGreen : theme.text}
+              size={20}
+              color={autoplaySimilar ? Palette.brandGreen : Palette.white}
             />
             <Text
               style={[
                 styles.bottomBtnLabel,
-                { color: autoplaySimilar ? Palette.brandGreen : theme.textSecondary },
+                { color: autoplaySimilar ? Palette.brandGreen : '#B3B3B3' },
               ]}
             >
               Endless
@@ -267,13 +312,13 @@ export default function QueueScreen() {
           >
             <Ionicons
               name="timer-outline"
-              size={22}
-              color={timerActive ? Palette.brandGreen : theme.text}
+              size={20}
+              color={timerActive ? Palette.brandGreen : Palette.white}
             />
             <Text
               style={[
                 styles.bottomBtnLabel,
-                { color: timerActive ? Palette.brandGreen : theme.textSecondary },
+                { color: timerActive ? Palette.brandGreen : '#B3B3B3' },
               ]}
             >
               Timer
@@ -293,8 +338,13 @@ export default function QueueScreen() {
 const styles = StyleSheet.create({
   backdrop: {
     flex: 1,
-    backgroundColor: 'rgba(0,0,0,0.48)',
+    backgroundColor: 'rgba(0,0,0,0.58)',
     justifyContent: 'flex-end',
+  },
+  backdropDesktop: {
+    justifyContent: 'center',
+    alignItems: 'center',
+    padding: 24,
   },
   dismissArea: {
     flex: 1,
@@ -305,6 +355,22 @@ const styles = StyleSheet.create({
     borderTopRightRadius: 20,
     paddingTop: 10,
     overflow: 'hidden',
+  },
+  dialogDesktop: {
+    width: '100%',
+    maxWidth: 520,
+    height: '76%',
+    maxHeight: 620,
+    borderRadius: 12,
+    paddingTop: 18,
+    overflow: 'hidden',
+    borderWidth: 1,
+    borderColor: 'rgba(255,255,255,0.08)',
+    shadowColor: '#000000',
+    shadowOffset: { width: 0, height: 14 },
+    shadowOpacity: 0.58,
+    shadowRadius: 28,
+    elevation: 18,
   },
   handle: {
     width: 38,
@@ -319,14 +385,27 @@ const styles = StyleSheet.create({
     justifyContent: 'space-between',
     paddingHorizontal: Spacing.lg,
     paddingBottom: Spacing.sm,
+    gap: 12,
+  },
+  headerRight: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 12,
+  },
+  closeIconBtn: {
+    width: 30,
+    height: 30,
+    borderRadius: 15,
+    alignItems: 'center',
+    justifyContent: 'center',
   },
   headerTitle: {
     fontFamily: FontFamily.bold,
-    fontSize: 22,
+    fontSize: 20,
   },
   headerSub: {
     fontFamily: FontFamily.medium,
-    fontSize: 13.5,
+    fontSize: 13,
     marginTop: 2,
   },
   clearBtn: {
@@ -355,9 +434,9 @@ const styles = StyleSheet.create({
     marginTop: 2,
   },
   nowPlayBtn: {
-    width: 38,
-    height: 38,
-    borderRadius: 19,
+    width: 36,
+    height: 36,
+    borderRadius: 18,
     alignItems: 'center',
     justifyContent: 'center',
     marginLeft: 8,
@@ -377,10 +456,11 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'center',
     paddingHorizontal: Spacing.lg,
-    paddingVertical: 9,
+    paddingVertical: 8,
   },
   queueMain: {
     flex: 1,
+    minWidth: 0,
     flexDirection: 'row',
     alignItems: 'center',
     gap: 12,
@@ -399,6 +479,7 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     gap: 10,
     marginLeft: 8,
+    flexShrink: 0,
   },
   emptyText: {
     fontFamily: FontFamily.regular,
@@ -415,7 +496,7 @@ const styles = StyleSheet.create({
   },
   bottomCardBtn: {
     flex: 1,
-    height: 60,
+    height: 54,
     borderRadius: Radii.lg,
     alignItems: 'center',
     justifyContent: 'center',

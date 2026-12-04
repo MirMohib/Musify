@@ -1,3 +1,4 @@
+import { Platform } from 'react-native';
 import { create } from 'zustand';
 
 import {
@@ -10,6 +11,34 @@ import {
 } from '@/services/updates/appUpdateService';
 
 const AUTO_CHECK_COOLDOWN_MS = 15 * 60 * 1000;
+const DISMISSED_UPDATE_KEY = 'musify:ota_dismissed_update_id';
+
+function readPersistedDismissedId(): string | null {
+  if (Platform.OS !== 'web') return null;
+  try {
+    if (typeof window !== 'undefined' && window.localStorage) {
+      return window.localStorage.getItem(DISMISSED_UPDATE_KEY);
+    }
+  } catch {
+    // Ignore unavailable web storage
+  }
+  return null;
+}
+
+function writePersistedDismissedId(id: string | null): void {
+  if (Platform.OS !== 'web') return;
+  try {
+    if (typeof window !== 'undefined' && window.localStorage) {
+      if (id) {
+        window.localStorage.setItem(DISMISSED_UPDATE_KEY, id);
+      } else {
+        window.localStorage.removeItem(DISMISSED_UPDATE_KEY);
+      }
+    }
+  } catch {
+    // Ignore unavailable web storage
+  }
+}
 
 interface AppUpdateState {
   status: OtaUpdateStatus;
@@ -56,16 +85,18 @@ export const useAppUpdateStore = create<AppUpdateState>((set, get) => ({
     const checkedAt = Date.now();
 
     if (result.status === 'available') {
+      const persistedDismissedId = readPersistedDismissedId();
       const sameDismissedUpdate =
         Boolean(result.updateId) &&
-        get().dismissed &&
-        result.updateId === get().availableUpdateId;
+        ((get().dismissed && result.updateId === get().availableUpdateId) ||
+          result.updateId === persistedDismissedId);
 
       set({
         status: 'available',
         availableUpdateId: result.updateId,
         statusMessage: result.message,
         lastCheckedAt: checkedAt,
+        dismissed: sameDismissedUpdate,
         bannerVisible: !sameDismissedUpdate,
       });
     } else if (result.status === 'disabled') {
@@ -97,6 +128,10 @@ export const useAppUpdateStore = create<AppUpdateState>((set, get) => ({
     const result = await checkForOtaUpdate(options);
     const checkedAt = Date.now();
 
+    if (result.status === 'available') {
+      writePersistedDismissedId(null);
+    }
+
     set({
       status: result.status,
       statusMessage: result.message,
@@ -107,13 +142,16 @@ export const useAppUpdateStore = create<AppUpdateState>((set, get) => ({
             bannerVisible: true,
             dismissed: false,
           }
-        : {}),
+        : {
+            bannerVisible: false,
+          }),
     });
 
     return result;
   },
 
   applyUpdate: async (options) => {
+    const targetId = get().availableUpdateId;
     set({
       status: 'downloading',
       statusMessage: 'Downloading the latest Musify update...',
@@ -121,9 +159,11 @@ export const useAppUpdateStore = create<AppUpdateState>((set, get) => ({
 
     const result = await downloadAndApplyOtaUpdate(options);
     if (result.applied) {
+      writePersistedDismissedId(result.updateId ?? targetId ?? null);
       set({
         status: 'ready',
         bannerVisible: false,
+        dismissed: true,
         statusMessage: result.message,
       });
     } else if (result.status === 'error') {
@@ -143,11 +183,19 @@ export const useAppUpdateStore = create<AppUpdateState>((set, get) => ({
     return result;
   },
 
-  dismissBanner: () =>
+  dismissBanner: () => {
+    const currentId = get().availableUpdateId;
+    if (currentId) {
+      writePersistedDismissedId(currentId);
+    }
     set({
       bannerVisible: false,
       dismissed: true,
-    }),
+    });
+  },
 
-  reset: () => set({ ...initialState }),
+  reset: () => {
+    writePersistedDismissedId(null);
+    set({ ...initialState });
+  },
 }));

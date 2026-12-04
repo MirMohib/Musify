@@ -14,6 +14,7 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { DockedMiniPlayerFooter } from '@/components/DockedMiniPlayerFooter';
 import { TrackArtwork } from '@/components/TrackArtwork';
 import { FontFamily, Palette, Radii, Spacing } from '@/constants/theme';
+import { useIsDesktop } from '@/hooks/useIsDesktop';
 import { useDownloadStore } from '@/store/useDownloadStore';
 import { useLibraryStore } from '@/store/useLibraryStore';
 import { usePlayerStore } from '@/store/usePlayerStore';
@@ -25,6 +26,7 @@ export default function ListeningStatsScreen() {
   const router = useRouter();
   const insets = useSafeAreaInsets();
   const theme = useAppTheme();
+  const { isDesktop } = useIsDesktop();
 
   const profile = useSettingsStore((s) => s.profile);
   const tracksById = useLibraryStore((s) => s.tracksById);
@@ -93,16 +95,30 @@ export default function ListeningStatsScreen() {
   const spotlightArtist = stats.topArtists[0];
 
   return (
-    <View style={[styles.root, { backgroundColor: theme.background, paddingTop: insets.top + 8 }]}>
-      <View style={styles.header}>
-        <Pressable onPress={() => router.back()} hitSlop={10} accessibilityLabel="Go back">
-          <Ionicons name="chevron-back" size={24} color={theme.text} />
-        </Pressable>
-        <Text style={[styles.headerTitle, { color: theme.text }]}>Listening Recap</Text>
-        <View style={{ width: 24 }} />
-      </View>
+    <View
+      style={[
+        styles.root,
+        {
+          backgroundColor: isDesktop ? '#121212' : theme.background,
+          paddingTop: isDesktop ? 24 : insets.top + 8,
+        },
+      ]}
+    >
+      {!isDesktop && (
+        <View style={styles.header}>
+          <Pressable onPress={() => router.back()} hitSlop={10} accessibilityLabel="Go back">
+            <Ionicons name="chevron-back" size={24} color={theme.text} />
+          </Pressable>
+          <Text style={[styles.headerTitle, { color: theme.text }]}>Listening Recap</Text>
+          <View style={{ width: 24 }} />
+        </View>
+      )}
 
-      <ScrollView contentContainerStyle={styles.content} showsVerticalScrollIndicator={false}>
+      <ScrollView
+        contentContainerStyle={[styles.content, isDesktop && styles.contentDesktop]}
+        showsVerticalScrollIndicator={false}
+      >
+        {isDesktop && <Text style={styles.desktopPageTitle}>Listening Recap</Text>}
         {/* Hero Listening Recap Banner */}
         <LinearGradient
           colors={['#17472C', '#14241B', theme.surfaceElevated]}
@@ -380,6 +396,20 @@ const styles = StyleSheet.create({
     paddingHorizontal: Spacing.lg,
     paddingBottom: 28,
     gap: Spacing.lg,
+  },
+  contentDesktop: {
+    width: '100%',
+    maxWidth: 840,
+    alignSelf: 'center',
+    paddingHorizontal: 32,
+    paddingBottom: 40,
+  },
+  desktopPageTitle: {
+    fontFamily: FontFamily.bold,
+    fontSize: 32,
+    letterSpacing: -0.8,
+    color: Palette.white,
+    marginBottom: 4,
   },
   recapCard: {
     borderRadius: Radii.xl,

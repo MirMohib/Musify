@@ -320,6 +320,21 @@ async function checkDesktopOtaUpdate() {
       };
     }
 
+    if (
+      manifest.createdAt &&
+      current.createdAt &&
+      Date.parse(manifest.createdAt) <= Date.parse(current.createdAt)
+    ) {
+      return {
+        status: 'up-to-date',
+        isUpdateAvailable: false,
+        isRollback: false,
+        updateId: current.updateId,
+        createdAt: current.createdAt,
+        message: 'Musify Desktop is up to date.',
+      };
+    }
+
     if (manifest.updateId && manifest.updateId !== current.updateId) {
       return {
         status: 'available',
@@ -363,7 +378,12 @@ async function downloadAndApplyDesktopOta(reloadImmediately = true) {
         message: `Desktop update targets v${manifest.appVersion}.`,
       };
     }
-    if (manifest.updateId === current.updateId) {
+    if (
+      manifest.updateId === current.updateId ||
+      (manifest.createdAt &&
+        current.createdAt &&
+        Date.parse(manifest.createdAt) <= Date.parse(current.createdAt))
+    ) {
       return {
         status: 'up-to-date',
         applied: false,

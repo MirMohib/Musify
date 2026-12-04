@@ -5,6 +5,10 @@ import {
   downloadAndApplyOtaUpdate,
   getAppUpdateMetadata,
 } from '@/services/updates/appUpdateService';
+import {
+  checkForOtaUpdate as checkDesktopOtaUpdate,
+  downloadAndApplyOtaUpdate as applyDesktopOtaUpdate,
+} from '@/services/updates/appUpdateService.web';
 import { useAppUpdateStore } from '@/store/useAppUpdateStore';
 
 type MutableUpdates = Record<string, unknown>;
@@ -172,5 +176,82 @@ describe('appUpdateService & useAppUpdateStore', () => {
     expect(applyRes.applied).toBe(true);
     expect(useAppUpdateStore.getState().status).toBe('ready');
     expect(useAppUpdateStore.getState().bannerVisible).toBe(false);
+  });
+
+  it('suppresses repeated Desktop OTA update prompts after applying or when remote manifest is older', async () => {
+    const storage = new Map<string, string>();
+    const prevWindow = (globalThis as Record<string, unknown>).window;
+    const mockWindow = {
+      localStorage: {
+        getItem: (key: string) => storage.get(key) ?? null,
+        setItem: (key: string, val: string) => {
+          storage.set(key, val);
+        },
+        removeItem: (key: string) => {
+          storage.delete(key);
+        },
+      },
+      location: { reload: jest.fn() },
+      electronAPI: {
+        isElectron: true,
+        appVersion: '1.0.0',
+        updates: {
+          getMetadataSync: jest.fn(() => ({
+            appVersion: '1.0.0',
+            enabled: true,
+            channel: 'desktop',
+            runtimeVersion: '1.0.0',
+            updateId: 'desktop-embedded-new',
+            shortUpdateId: 'desktop-',
+            createdAt: '2026-12-03T12:00:00.000Z',
+            isEmbeddedLaunch: true,
+          })),
+          check: jest.fn(async () => ({
+            status: 'available' as const,
+            isUpdateAvailable: true,
+            isRollback: false,
+            updateId: 'desktop-ota-old',
+            createdAt: '2026-12-02T10:00:00.000Z',
+            message: 'Old manifest on GitHub',
+          })),
+          downloadAndApply: jest.fn(async () => ({
+            status: 'ready' as const,
+            applied: true,
+            updateId: 'desktop-ota-next',
+            message: 'Applied',
+          })),
+        },
+      },
+    };
+
+    (globalThis as Record<string, unknown>).window = mockWindow;
+    try {
+      // Older remote manifest must be suppressed as up-to-date
+      const olderRes = await checkDesktopOtaUpdate();
+      expect(olderRes.status).toBe('up-to-date');
+      expect(olderRes.isUpdateAvailable).toBe(false);
+
+      // Newer remote manifest is reported once, then suppressed once applied
+      mockWindow.electronAPI.updates.check.mockResolvedValue({
+        status: 'available',
+        isUpdateAvailable: true,
+        isRollback: false,
+        updateId: 'desktop-ota-next',
+        createdAt: '2026-12-04T10:00:00.000Z',
+        message: 'New update ready',
+      });
+
+      const firstNewRes = await checkDesktopOtaUpdate();
+      expect(firstNewRes.status).toBe('available');
+
+      await applyDesktopOtaUpdate({ reloadImmediately: false });
+      expect(storage.get('musify:desktop_applied_ota_id')).toBe('desktop-ota-next');
+
+      const afterApplyRes = await checkDesktopOtaUpdate();
+      expect(afterApplyRes.status).toBe('up-to-date');
+      expect(afterApplyRes.isUpdateAvailable).toBe(false);
+    } finally {
+      (globalThis as Record<string, unknown>).window = prevWindow;
+    }
   });
 });

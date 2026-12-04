@@ -16,6 +16,7 @@ import {
   Shadows,
   Spacing,
 } from '@/constants/theme';
+import { useIsDesktop } from '@/hooks/useIsDesktop';
 import { useAppUpdateStore } from '@/store/useAppUpdateStore';
 import { useAppTheme } from '@/store/useSettingsStore';
 
@@ -23,6 +24,7 @@ import { useAppTheme } from '@/store/useSettingsStore';
 export function AppUpdateBanner() {
   const theme = useAppTheme();
   const insets = useSafeAreaInsets();
+  const { isDesktop } = useIsDesktop();
   const bannerVisible = useAppUpdateStore((s) => s.bannerVisible);
   const status = useAppUpdateStore((s) => s.status);
   const statusMessage = useAppUpdateStore((s) => s.statusMessage);
@@ -47,15 +49,23 @@ export function AppUpdateBanner() {
   return (
     <View
       pointerEvents="box-none"
-      style={[styles.container, { top: insets.top + Spacing.sm }]}
+      style={[
+        isDesktop ? styles.containerDesktop : styles.containerMobile,
+        !isDesktop && { top: insets.top + Spacing.sm },
+      ]}
     >
       <View
         style={[
           styles.card,
+          isDesktop && styles.cardDesktop,
           Shadows.card,
           {
-            backgroundColor: theme.surfaceElevated,
-            borderColor: isError ? Palette.danger : Palette.brandGreen,
+            backgroundColor: isDesktop ? '#282828' : theme.surfaceElevated,
+            borderColor: isError
+              ? 'rgba(233, 20, 41, 0.55)'
+              : isDesktop
+                ? 'rgba(30, 215, 96, 0.4)'
+                : Palette.brandGreen,
           },
         ]}
       >
@@ -77,14 +87,25 @@ export function AppUpdateBanner() {
             />
           </View>
           <View style={styles.textWrap}>
-            <Text style={[styles.title, { color: theme.text }]}>{title}</Text>
+            <Text style={[styles.title, { color: isDesktop ? Palette.white : theme.text }]}>
+              {title}
+            </Text>
             <Text
               numberOfLines={2}
-              style={[styles.subtitle, { color: theme.textSecondary }]}
+              style={[styles.subtitle, { color: isDesktop ? '#B3B3B3' : theme.textSecondary }]}
             >
               {subtitle}
             </Text>
           </View>
+          {isDesktop && !isDownloading && (
+            <Pressable
+              onPress={dismissBanner}
+              hitSlop={8}
+              accessibilityLabel="Close update notification"
+            >
+              <Ionicons name="close" size={18} color="#9E9E9E" />
+            </Pressable>
+          )}
         </View>
 
         <View style={styles.actionsRow}>
@@ -92,13 +113,14 @@ export function AppUpdateBanner() {
             testID="ota-dismiss-button"
             disabled={isDownloading}
             onPress={dismissBanner}
-            style={({ pressed }) => [
+            style={({ hovered, pressed }: { hovered?: boolean; pressed: boolean }) => [
               styles.laterBtn,
-              { borderColor: theme.border },
+              { borderColor: isDesktop ? 'rgba(255,255,255,0.2)' : theme.border },
+              hovered && { borderColor: Palette.white },
               (pressed || isDownloading) && { opacity: 0.5 },
             ]}
           >
-            <Text style={[styles.laterText, { color: theme.textSecondary }]}>
+            <Text style={[styles.laterText, { color: isDesktop ? '#E5E5E5' : theme.textSecondary }]}>
               {isError ? 'Dismiss' : 'Later'}
             </Text>
           </Pressable>
@@ -109,11 +131,12 @@ export function AppUpdateBanner() {
             onPress={() => {
               applyUpdate().catch(() => {});
             }}
-            style={({ pressed }) => [
+            style={({ hovered, pressed }: { hovered?: boolean; pressed: boolean }) => [
               styles.updateBtn,
               {
                 backgroundColor: isError ? Palette.danger : Palette.brandGreen,
               },
+              hovered && !isError && { backgroundColor: '#3BE477' },
               pressed && { opacity: 0.85 },
             ]}
           >
@@ -137,11 +160,19 @@ export function AppUpdateBanner() {
 }
 
 const styles = StyleSheet.create({
-  container: {
+  containerMobile: {
     position: 'absolute',
     left: Spacing.lg,
     right: Spacing.lg,
     zIndex: 50,
+  },
+  containerDesktop: {
+    position: 'absolute',
+    bottom: 92,
+    right: 20,
+    width: 384,
+    maxWidth: '90%',
+    zIndex: 90,
   },
   card: {
     borderRadius: Radii.xl,
@@ -149,26 +180,32 @@ const styles = StyleSheet.create({
     padding: Spacing.md,
     gap: Spacing.md,
   },
+  cardDesktop: {
+    borderRadius: 10,
+    padding: 16,
+  },
   headerRow: {
     flexDirection: 'row',
-    alignItems: 'center',
-    gap: Spacing.md,
+    alignItems: 'flex-start',
+    gap: 12,
   },
   iconBadge: {
-    width: 38,
-    height: 38,
+    width: 36,
+    height: 36,
     borderRadius: Radii.full,
     alignItems: 'center',
     justifyContent: 'center',
+    flexShrink: 0,
   },
   textWrap: {
     flex: 1,
+    minWidth: 0,
     gap: 2,
   },
   title: {
     fontFamily: FontFamily.bold,
-    fontSize: 15,
-    lineHeight: 20,
+    fontSize: 14.5,
+    lineHeight: 19,
   },
   subtitle: {
     fontFamily: FontFamily.regular,
@@ -182,25 +219,25 @@ const styles = StyleSheet.create({
     gap: Spacing.sm,
   },
   laterBtn: {
-    paddingHorizontal: Spacing.md,
+    paddingHorizontal: 14,
     paddingVertical: 7,
     borderRadius: Radii.pill,
     borderWidth: 1,
   },
   laterText: {
     fontFamily: FontFamily.semiBold,
-    fontSize: 13,
+    fontSize: 12.5,
   },
   updateBtn: {
-    minWidth: 108,
-    paddingHorizontal: Spacing.lg,
-    paddingVertical: 8,
+    minWidth: 104,
+    paddingHorizontal: 16,
+    paddingVertical: 7.5,
     borderRadius: Radii.pill,
     alignItems: 'center',
     justifyContent: 'center',
   },
   updateText: {
     fontFamily: FontFamily.bold,
-    fontSize: 13,
+    fontSize: 12.5,
   },
 });

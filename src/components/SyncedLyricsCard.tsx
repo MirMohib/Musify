@@ -287,43 +287,45 @@ export const SyncedLyricsCard = React.memo(function SyncedLyricsCard({
             },
           ]}
         >
-          <View style={styles.modalHeader}>
-            <Pressable
-              onPress={() => setExpanded(false)}
-              hitSlop={10}
-              accessibilityLabel="Close full lyrics"
-            >
-              <Ionicons name="chevron-down" size={26} color={Palette.white} />
-            </Pressable>
-            <View style={{ flex: 1, alignItems: 'center' }}>
-              <Text style={styles.modalTrackTitle} numberOfLines={1}>
-                {track.title}
-              </Text>
-              <Text style={styles.modalTrackArtist} numberOfLines={1}>
-                {track.artist}
-              </Text>
+          <View style={styles.modalCenteredInner}>
+            <View style={styles.modalHeader}>
+              <Pressable
+                onPress={() => setExpanded(false)}
+                hitSlop={10}
+                accessibilityLabel="Close full lyrics"
+              >
+                <Ionicons name="chevron-down" size={26} color={Palette.white} />
+              </Pressable>
+              <View style={{ flex: 1, alignItems: 'center' }}>
+                <Text style={styles.modalTrackTitle} numberOfLines={1}>
+                  {track.title}
+                </Text>
+                <Text style={styles.modalTrackArtist} numberOfLines={1}>
+                  {track.artist}
+                </Text>
+              </View>
+              <View style={{ width: 26 }} />
             </View>
-            <View style={{ width: 26 }} />
-          </View>
 
-          <View style={{ flex: 1 }}>{renderBody(true)}</View>
+            <View style={{ flex: 1 }}>{renderBody(true)}</View>
 
-          <View style={styles.modalFooter}>
-            <Pressable
-              onPress={() => {
-                Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light).catch(() => {});
-                togglePlayPause();
-              }}
-              style={styles.modalPlayBtn}
-              accessibilityLabel={isPlaying ? 'Pause' : 'Play'}
-            >
-              <Ionicons
-                name={isPlaying ? 'pause' : 'play'}
-                size={24}
-                color="#121212"
-                style={!isPlaying ? { marginLeft: 2 } : undefined}
-              />
-            </Pressable>
+            <View style={styles.modalFooter}>
+              <Pressable
+                onPress={() => {
+                  Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light).catch(() => {});
+                  togglePlayPause();
+                }}
+                style={styles.modalPlayBtn}
+                accessibilityLabel={isPlaying ? 'Pause' : 'Play'}
+              >
+                <Ionicons
+                  name={isPlaying ? 'pause' : 'play'}
+                  size={24}
+                  color="#121212"
+                  style={!isPlaying ? { marginLeft: 2 } : undefined}
+                />
+              </Pressable>
+            </View>
           </View>
         </View>
       </Modal>
@@ -483,6 +485,12 @@ const styles = StyleSheet.create({
   modalRoot: {
     flex: 1,
     paddingHorizontal: Spacing.xl,
+  },
+  modalCenteredInner: {
+    flex: 1,
+    width: '100%',
+    maxWidth: 760,
+    alignSelf: 'center',
   },
   modalHeader: {
     flexDirection: 'row',

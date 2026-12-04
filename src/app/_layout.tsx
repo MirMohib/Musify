@@ -193,22 +193,25 @@ export default function RootLayout() {
       <Stack.Screen
         name="track-options"
         options={{
-          presentation: 'modal',
-          animation: 'slide_from_bottom',
+          presentation: isDesktop ? 'transparentModal' : 'modal',
+          animation: isDesktop ? 'fade' : 'slide_from_bottom',
+          contentStyle: isDesktop ? { backgroundColor: 'transparent' } : undefined,
         }}
       />
       <Stack.Screen
         name="album-options"
         options={{
-          presentation: 'modal',
-          animation: 'slide_from_bottom',
+          presentation: isDesktop ? 'transparentModal' : 'modal',
+          animation: isDesktop ? 'fade' : 'slide_from_bottom',
+          contentStyle: isDesktop ? { backgroundColor: 'transparent' } : undefined,
         }}
       />
       <Stack.Screen
         name="share"
         options={{
-          presentation: 'modal',
-          animation: 'slide_from_bottom',
+          presentation: isDesktop ? 'transparentModal' : 'modal',
+          animation: isDesktop ? 'fade' : 'slide_from_bottom',
+          contentStyle: isDesktop ? { backgroundColor: 'transparent' } : undefined,
         }}
       />
       <Stack.Screen

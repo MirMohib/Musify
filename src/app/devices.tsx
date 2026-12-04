@@ -4,7 +4,8 @@ import React from 'react';
 import { Alert, Linking, Platform, Pressable, StyleSheet, Text, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
-import { FontFamily, Palette, Radii, Spacing } from '@/constants/theme';
+import { FontFamily, Palette, Spacing } from '@/constants/theme';
+import { useIsDesktop } from '@/hooks/useIsDesktop';
 import { usePlayerStore } from '@/store/usePlayerStore';
 import { useAppTheme, useSettingsStore } from '@/store/useSettingsStore';
 
@@ -17,19 +18,20 @@ export default function DevicesScreen() {
   const router = useRouter();
   const insets = useSafeAreaInsets();
   const theme = useAppTheme();
+  const { isDesktop } = useIsDesktop();
 
   const activeDeviceName = usePlayerStore((s) => s.activeDeviceName);
   const currentTrack = usePlayerStore((s) => s.currentTrack);
   const audioQuality = useSettingsStore((s) => s.settings.audioQuality);
 
-  const sheetBg = theme.isDark ? '#1B1B1B' : theme.surface;
-  const cardBg = theme.isDark ? '#282828' : theme.surfaceElevated;
+  const sheetBg = isDesktop ? '#282828' : theme.isDark ? '#1B1B1B' : theme.surface;
+  const cardBg = isDesktop ? '#333333' : theme.isDark ? '#282828' : theme.surfaceElevated;
 
   const handleBluetoothAirplay = async () => {
     if (Platform.OS === 'web') {
       Alert.alert(
         'Audio Output',
-        'Audio output follows your browser/OS default device on Web.'
+        'Audio output follows your system sound output device on Desktop.'
       );
       return;
     }
@@ -44,48 +46,77 @@ export default function DevicesScreen() {
   };
 
   return (
-    <View style={styles.backdrop}>
+    <View style={[styles.backdrop, isDesktop && styles.backdropDesktop]}>
       <Pressable
-        style={styles.dismissArea}
+        style={isDesktop ? StyleSheet.absoluteFill : styles.dismissArea}
         onPress={() => router.back()}
         accessibilityLabel="Close Connect"
       />
 
       <View
         style={[
-          styles.sheet,
+          isDesktop ? styles.dialogDesktop : styles.sheet,
           {
             backgroundColor: sheetBg,
-            paddingBottom: Math.max(insets.bottom, 18),
+            paddingBottom: isDesktop ? 22 : Math.max(insets.bottom, 18),
           },
         ]}
       >
-        <View
-          style={[
-            styles.handle,
-            { backgroundColor: theme.isDark ? 'rgba(255,255,255,0.32)' : 'rgba(0,0,0,0.22)' },
-          ]}
-        />
+        {!isDesktop && (
+          <View
+            style={[
+              styles.handle,
+              {
+                backgroundColor: theme.isDark
+                  ? 'rgba(255,255,255,0.32)'
+                  : 'rgba(0,0,0,0.22)',
+              },
+            ]}
+          />
+        )}
 
         <View style={styles.headerRow}>
-          <Text style={[styles.title, { color: theme.text }]}>Connect</Text>
+          <Text style={[styles.title, { color: isDesktop ? Palette.white : theme.text }]}>
+            Connect to a device
+          </Text>
+          {isDesktop && (
+            <Pressable
+              onPress={() => router.back()}
+              hitSlop={8}
+              style={({ hovered }: { hovered?: boolean }) => [
+                styles.closeIconBtn,
+                hovered && { backgroundColor: 'rgba(255,255,255,0.1)' },
+              ]}
+              accessibilityLabel="Close"
+            >
+              <Ionicons name="close" size={19} color="#B3B3B3" />
+            </Pressable>
+          )}
         </View>
 
-        <View style={styles.body}>
+        <View style={isDesktop ? styles.bodyDesktop : styles.body}>
           {/* Active device card matching Spotify Connect */}
           <View style={[styles.deviceCard, { backgroundColor: cardBg }]}>
-            <View style={{ flex: 1, paddingRight: 12 }}>
+            <View style={{ flex: 1, minWidth: 0, paddingRight: 12 }}>
               <View style={styles.deviceNameRow}>
-                <Text style={[styles.deviceName, { color: theme.text }]} numberOfLines={1}>
-                  {activeDeviceName}
+                <Text
+                  style={[
+                    styles.deviceName,
+                    { color: isDesktop ? Palette.white : theme.text },
+                  ]}
+                  numberOfLines={1}
+                >
+                  {isDesktop && activeDeviceName === 'This Phone'
+                    ? 'This Computer'
+                    : activeDeviceName}
                 </Text>
                 <View
                   style={[
                     styles.qualityPill,
-                    { backgroundColor: theme.isDark ? '#3E3E3E' : 'rgba(0,0,0,0.1)' },
+                    { backgroundColor: isDesktop ? '#484848' : theme.isDark ? '#3E3E3E' : 'rgba(0,0,0,0.1)' },
                   ]}
                 >
-                  <Text style={[styles.qualityText, { color: theme.textSecondary }]}>
+                  <Text style={[styles.qualityText, { color: '#D4D4D4' }]}>
                     {formatQualityLabel(audioQuality)}
                   </Text>
                 </View>
@@ -94,30 +125,39 @@ export default function DevicesScreen() {
               <Text style={styles.nowPlayingMeta} numberOfLines={1}>
                 {currentTrack
                   ? `${currentTrack.title} — ${currentTrack.artist}`
-                  : 'Ready to play on this device'}
+                  : 'Current playback device'}
               </Text>
             </View>
 
-            <Ionicons name="phone-portrait-outline" size={26} color={Palette.brandGreen} />
+            <Ionicons
+              name={isDesktop ? 'desktop-outline' : 'phone-portrait-outline'}
+              size={24}
+              color={Palette.brandGreen}
+            />
           </View>
 
-          <Text style={[styles.emptyNetworkText, { color: theme.textSecondary }]}>
-            No devices found on this network.
+          <Text style={[styles.emptyNetworkText, { color: isDesktop ? '#B3B3B3' : theme.textSecondary }]}>
+            No other devices found on this network.
           </Text>
         </View>
 
         <View style={styles.footer}>
           <Pressable
             onPress={handleBluetoothAirplay}
-            style={({ pressed }) => [
+            style={({ hovered, pressed }: { hovered?: boolean; pressed: boolean }) => [
               styles.bluetoothBtn,
               { backgroundColor: cardBg },
+              hovered && { backgroundColor: '#3E3E3E' },
               pressed && { opacity: 0.78 },
             ]}
           >
-            <Ionicons name="bluetooth" size={18} color={theme.text} />
-            <Text style={[styles.bluetoothText, { color: theme.text }]}>
-              Bluetooth &amp; Airplay
+            <Ionicons
+              name={isDesktop ? 'volume-high-outline' : 'bluetooth'}
+              size={18}
+              color={isDesktop ? Palette.white : theme.text}
+            />
+            <Text style={[styles.bluetoothText, { color: isDesktop ? Palette.white : theme.text }]}>
+              {isDesktop ? 'System Audio Output Info' : 'Bluetooth & Airplay'}
             </Text>
           </Pressable>
         </View>
@@ -129,8 +169,13 @@ export default function DevicesScreen() {
 const styles = StyleSheet.create({
   backdrop: {
     flex: 1,
-    backgroundColor: 'rgba(0,0,0,0.48)',
+    backgroundColor: 'rgba(0,0,0,0.58)',
     justifyContent: 'flex-end',
+  },
+  backdropDesktop: {
+    justifyContent: 'center',
+    alignItems: 'center',
+    padding: 24,
   },
   dismissArea: {
     flex: 1,
@@ -142,6 +187,20 @@ const styles = StyleSheet.create({
     paddingTop: 10,
     paddingHorizontal: Spacing.lg,
   },
+  dialogDesktop: {
+    width: '100%',
+    maxWidth: 420,
+    borderRadius: 12,
+    paddingTop: 20,
+    paddingHorizontal: 22,
+    borderWidth: 1,
+    borderColor: 'rgba(255,255,255,0.08)',
+    shadowColor: '#000000',
+    shadowOffset: { width: 0, height: 14 },
+    shadowOpacity: 0.58,
+    shadowRadius: 28,
+    elevation: 18,
+  },
   handle: {
     width: 38,
     height: 4,
@@ -150,18 +209,31 @@ const styles = StyleSheet.create({
     marginBottom: 14,
   },
   headerRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
     marginBottom: Spacing.lg,
+  },
+  closeIconBtn: {
+    width: 30,
+    height: 30,
+    borderRadius: 15,
+    alignItems: 'center',
+    justifyContent: 'center',
   },
   title: {
     fontFamily: FontFamily.bold,
-    fontSize: 22,
+    fontSize: 19,
   },
   body: {
     flex: 1,
   },
+  bodyDesktop: {
+    paddingBottom: 6,
+  },
   deviceCard: {
-    borderRadius: Radii.xl,
-    padding: 18,
+    borderRadius: 10,
+    padding: 16,
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'space-between',
@@ -173,7 +245,7 @@ const styles = StyleSheet.create({
   },
   deviceName: {
     fontFamily: FontFamily.bold,
-    fontSize: 20,
+    fontSize: 17,
     flexShrink: 1,
   },
   qualityPill: {
@@ -189,26 +261,27 @@ const styles = StyleSheet.create({
     fontFamily: FontFamily.medium,
     fontSize: 12.5,
     color: Palette.brandGreen,
-    marginTop: 6,
+    marginTop: 5,
   },
   emptyNetworkText: {
     fontFamily: FontFamily.regular,
     fontSize: 13,
     textAlign: 'center',
-    marginTop: 20,
+    marginVertical: 18,
   },
   footer: {
-    paddingTop: Spacing.md,
+    paddingTop: 4,
   },
   bluetoothBtn: {
-    borderRadius: Radii.lg,
-    paddingVertical: 14,
+    borderRadius: 8,
+    paddingVertical: 12,
+    flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'center',
-    gap: 6,
+    gap: 8,
   },
   bluetoothText: {
-    fontFamily: FontFamily.medium,
+    fontFamily: FontFamily.semiBold,
     fontSize: 13,
   },
 });

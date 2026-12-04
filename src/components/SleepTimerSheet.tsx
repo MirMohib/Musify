@@ -4,6 +4,7 @@ import { Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
 
 import { BottomSheetModal } from '@/components/BottomSheetModal';
 import { FontFamily, Palette, Spacing } from '@/constants/theme';
+import { useIsDesktop } from '@/hooks/useIsDesktop';
 import { usePlayerStore } from '@/store/usePlayerStore';
 import { useAppTheme } from '@/store/useSettingsStore';
 
@@ -42,6 +43,7 @@ function DurationCountdown({ endsAt }: { endsAt: number }) {
 
 export function SleepTimerSheet({ visible, onClose }: SleepTimerSheetProps) {
   const theme = useAppTheme();
+  const { isDesktop } = useIsDesktop();
   const sleepTimerMode = usePlayerStore((s) => s.sleepTimerMode);
   const sleepTimerEndsAt = usePlayerStore((s) => s.sleepTimerEndsAt);
   const setSleepTimer = usePlayerStore((s) => s.setSleepTimer);
@@ -49,20 +51,34 @@ export function SleepTimerSheet({ visible, onClose }: SleepTimerSheetProps) {
 
   return (
     <BottomSheetModal visible={visible} onClose={onClose} maxHeight="72%">
-      <View style={[styles.header, { borderBottomColor: theme.border }]}>
-        <Text style={[styles.title, { color: theme.text }]}>Sleep timer</Text>
-        {sleepTimerMode === 'end_of_track' && (
-          <Text style={styles.activeSubtitle}>Stops at end of track</Text>
-        )}
-        {visible && sleepTimerMode === 'duration' && sleepTimerEndsAt !== null && (
-          <DurationCountdown key={sleepTimerEndsAt} endsAt={sleepTimerEndsAt} />
+      <View
+        style={[
+          styles.header,
+          isDesktop && styles.headerDesktop,
+          { borderBottomColor: isDesktop ? 'rgba(255,255,255,0.1)' : theme.border },
+        ]}
+      >
+        <View style={isDesktop ? { flex: 1 } : { alignItems: 'center' }}>
+          <Text style={[styles.title, { color: isDesktop ? Palette.white : theme.text }]}>
+            Sleep timer
+          </Text>
+          {sleepTimerMode === 'end_of_track' && (
+            <Text style={styles.activeSubtitle}>Stops at end of track</Text>
+          )}
+          {visible && sleepTimerMode === 'duration' && sleepTimerEndsAt !== null && (
+            <DurationCountdown key={sleepTimerEndsAt} endsAt={sleepTimerEndsAt} />
+          )}
+        </View>
+        {isDesktop && (
+          <Pressable onPress={onClose} hitSlop={8} accessibilityLabel="Close sleep timer">
+            <Ionicons name="close" size={19} color="#B3B3B3" />
+          </Pressable>
         )}
       </View>
 
       <ScrollView showsVerticalScrollIndicator={false} contentContainerStyle={styles.list}>
         {SLEEP_OPTIONS.map((opt) => {
-          const isActive =
-            opt.endOfTrack && sleepTimerMode === 'end_of_track';
+          const isActive = opt.endOfTrack && sleepTimerMode === 'end_of_track';
 
           return (
             <Pressable
@@ -75,18 +91,29 @@ export function SleepTimerSheet({ visible, onClose }: SleepTimerSheetProps) {
                 }
                 onClose();
               }}
-              style={({ pressed }) => [styles.optionRow, pressed && { opacity: 0.65 }]}
+              style={({ hovered, pressed }: { hovered?: boolean; pressed: boolean }) => [
+                styles.optionRow,
+                isDesktop && styles.optionRowDesktop,
+                hovered && styles.optionRowHover,
+                pressed && { opacity: 0.65 },
+              ]}
             >
               <Text
                 style={[
                   styles.optionText,
-                  { color: isActive ? Palette.brandGreen : theme.text },
+                  {
+                    color: isActive
+                      ? Palette.brandGreen
+                      : isDesktop
+                        ? Palette.white
+                        : theme.text,
+                  },
                 ]}
               >
                 {opt.label}
               </Text>
               {isActive && (
-                <Ionicons name="checkmark" size={20} color={Palette.brandGreen} />
+                <Ionicons name="checkmark" size={19} color={Palette.brandGreen} />
               )}
             </Pressable>
           );
@@ -98,10 +125,12 @@ export function SleepTimerSheet({ visible, onClose }: SleepTimerSheetProps) {
               setSleepTimer(null);
               onClose();
             }}
-            style={({ pressed }) => [
+            style={({ hovered, pressed }: { hovered?: boolean; pressed: boolean }) => [
               styles.optionRow,
+              isDesktop && styles.optionRowDesktop,
               styles.turnOffRow,
-              { borderTopColor: theme.border },
+              { borderTopColor: isDesktop ? 'rgba(255,255,255,0.1)' : theme.border },
+              hovered && styles.optionRowHover,
               pressed && { opacity: 0.65 },
             ]}
           >
@@ -120,9 +149,15 @@ const styles = StyleSheet.create({
     paddingHorizontal: Spacing.xl,
     borderBottomWidth: StyleSheet.hairlineWidth,
   },
+  headerDesktop: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    paddingHorizontal: 18,
+  },
   title: {
     fontFamily: FontFamily.bold,
-    fontSize: 16,
+    fontSize: 16.5,
   },
   activeSubtitle: {
     fontFamily: FontFamily.medium,
@@ -131,19 +166,27 @@ const styles = StyleSheet.create({
     marginTop: 4,
   },
   list: {
-    paddingHorizontal: Spacing.xl,
-    paddingTop: 8,
-    paddingBottom: 12,
+    paddingHorizontal: 10,
+    paddingTop: 6,
+    paddingBottom: 8,
   },
   optionRow: {
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'space-between',
-    paddingVertical: 15,
+    paddingVertical: 14,
+    paddingHorizontal: 12,
+    borderRadius: 6,
+  },
+  optionRowDesktop: {
+    paddingVertical: 10,
+  },
+  optionRowHover: {
+    backgroundColor: 'rgba(255,255,255,0.09)',
   },
   optionText: {
     fontFamily: FontFamily.medium,
-    fontSize: 15.5,
+    fontSize: 14.5,
   },
   turnOffRow: {
     marginTop: 6,

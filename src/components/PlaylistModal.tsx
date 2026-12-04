@@ -14,6 +14,7 @@ import {
 import { BottomSheetModal } from '@/components/BottomSheetModal';
 import { TrackArtwork } from '@/components/TrackArtwork';
 import { FontFamily, Palette, Radii, Spacing } from '@/constants/theme';
+import { useIsDesktop } from '@/hooks/useIsDesktop';
 import { useLibraryStore } from '@/store/useLibraryStore';
 import { useAppTheme } from '@/store/useSettingsStore';
 import type { Playlist, Track } from '@/types/music';
@@ -31,6 +32,7 @@ function PlaylistFormInner({
   onCreated,
 }: Omit<PlaylistFormModalProps, 'visible'>) {
   const theme = useAppTheme();
+  const { isDesktop } = useIsDesktop();
   const createPlaylist = useLibraryStore((s) => s.createPlaylist);
   const updatePlaylist = useLibraryStore((s) => s.updatePlaylist);
   const [name, setName] = useState(initialPlaylist?.name ?? '');
@@ -48,23 +50,39 @@ function PlaylistFormInner({
   };
 
   return (
-    <View style={styles.backdrop}>
-      <View style={[styles.card, { backgroundColor: theme.surfaceElevated }]}>
-        <Text style={[styles.heading, { color: theme.text }]}>
-          {initialPlaylist ? 'Edit playlist' : 'Give your playlist a name'}
-        </Text>
+    <Pressable style={styles.backdrop} onPress={onClose}>
+      <Pressable
+        onPress={(e) => e.stopPropagation()}
+        style={[
+          styles.card,
+          { backgroundColor: isDesktop ? '#282828' : theme.surfaceElevated },
+        ]}
+      >
+        <View style={styles.cardTopRow}>
+          <Text
+            style={[
+              styles.heading,
+              { color: isDesktop ? Palette.white : theme.text },
+            ]}
+          >
+            {initialPlaylist ? 'Edit details' : 'Create playlist'}
+          </Text>
+          <Pressable onPress={onClose} hitSlop={8} accessibilityLabel="Close dialog">
+            <Ionicons name="close" size={20} color="#B3B3B3" />
+          </Pressable>
+        </View>
 
         <TextInput
           value={name}
           onChangeText={setName}
           placeholder="My Playlist"
-          placeholderTextColor={theme.textMuted}
+          placeholderTextColor={isDesktop ? '#8E8E8E' : theme.textMuted}
           autoFocus
           style={[
             styles.input,
             {
-              color: theme.text,
-              backgroundColor: theme.surfaceInput,
+              color: isDesktop ? Palette.white : theme.text,
+              backgroundColor: isDesktop ? '#3E3E3E' : theme.surfaceInput,
             },
           ]}
         />
@@ -73,12 +91,12 @@ function PlaylistFormInner({
           value={description}
           onChangeText={setDescription}
           placeholder="Add an optional description"
-          placeholderTextColor={theme.textMuted}
+          placeholderTextColor={isDesktop ? '#8E8E8E' : theme.textMuted}
           style={[
             styles.input,
             {
-              color: theme.text,
-              backgroundColor: theme.surfaceInput,
+              color: isDesktop ? Palette.white : theme.text,
+              backgroundColor: isDesktop ? '#3E3E3E' : theme.surfaceInput,
               marginTop: Spacing.sm,
             },
           ]}
@@ -86,20 +104,23 @@ function PlaylistFormInner({
 
         <View style={styles.btnRow}>
           <Pressable onPress={onClose} style={styles.cancelBtn}>
-            <Text style={[styles.cancelText, { color: theme.textSecondary }]}>Cancel</Text>
+            <Text style={[styles.cancelText, { color: isDesktop ? '#B3B3B3' : theme.textSecondary }]}>
+              Cancel
+            </Text>
           </Pressable>
           <Pressable
-            onPress={handleSave}
+            onPress={() => void handleSave()}
             style={[
               styles.saveBtn,
+              isDesktop && { backgroundColor: Palette.white },
               !name.trim() && { opacity: 0.45 },
             ]}
           >
             <Text style={styles.saveText}>{initialPlaylist ? 'Save' : 'Create'}</Text>
           </Pressable>
         </View>
-      </View>
-    </View>
+      </Pressable>
+    </Pressable>
   );
 }
 
@@ -131,6 +152,7 @@ interface AddToPlaylistModalProps {
 
 export function AddToPlaylistModal({ visible, track, onClose }: AddToPlaylistModalProps) {
   const theme = useAppTheme();
+  const { isDesktop } = useIsDesktop();
   const tracksById = useLibraryStore((s) => s.tracksById);
   const playlists = useLibraryStore((s) => s.playlists);
   const likedTrackIds = useLibraryStore((s) => s.likedTrackIds);
@@ -145,11 +167,27 @@ export function AddToPlaylistModal({ visible, track, onClose }: AddToPlaylistMod
 
   return (
     <BottomSheetModal visible={visible} onClose={onClose} maxHeight="72%">
-      <View style={[styles.sheetHeader, { borderBottomColor: theme.border }]}>
-        <Text style={[styles.sheetTitle, { color: theme.text }]}>Saved in</Text>
-        <Pressable onPress={() => setShowCreate(true)} hitSlop={10}>
-          <Text style={styles.newPlaylistText}>New playlist</Text>
-        </Pressable>
+      <View
+        style={[
+          styles.sheetHeader,
+          { borderBottomColor: isDesktop ? 'rgba(255,255,255,0.1)' : theme.border },
+        ]}
+      >
+        <Text style={[styles.sheetTitle, { color: isDesktop ? Palette.white : theme.text }]}>
+          {isDesktop ? 'Add to playlist' : 'Saved in'}
+        </Text>
+        <View style={styles.sheetHeaderActions}>
+          <Pressable onPress={() => setShowCreate(true)} hitSlop={10}>
+            <Text style={styles.newPlaylistText}>
+              {isDesktop ? '+ New playlist' : 'New playlist'}
+            </Text>
+          </Pressable>
+          {isDesktop && (
+            <Pressable onPress={onClose} hitSlop={8} accessibilityLabel="Close">
+              <Ionicons name="close" size={20} color="#B3B3B3" />
+            </Pressable>
+          )}
+        </View>
       </View>
 
       <FlatList
@@ -160,7 +198,11 @@ export function AddToPlaylistModal({ visible, track, onClose }: AddToPlaylistMod
         ListHeaderComponent={
           <Pressable
             onPress={() => toggleLike(track).catch(() => {})}
-            style={({ pressed }) => [styles.playlistRow, pressed && { opacity: 0.72 }]}
+            style={({ hovered, pressed }: { hovered?: boolean; pressed: boolean }) => [
+              styles.playlistRow,
+              hovered && styles.playlistRowHover,
+              pressed && { opacity: 0.72 },
+            ]}
           >
             <LinearGradient
               colors={[Palette.likedGradientStart, Palette.likedGradientEnd]}
@@ -168,22 +210,24 @@ export function AddToPlaylistModal({ visible, track, onClose }: AddToPlaylistMod
             >
               <Ionicons name="heart" size={20} color="#FFFFFF" />
             </LinearGradient>
-            <View style={{ flex: 1 }}>
-              <Text style={[styles.plName, { color: theme.text }]}>Liked Songs</Text>
-              <Text style={[styles.plCount, { color: theme.textSecondary }]}>
+            <View style={{ flex: 1, minWidth: 0 }}>
+              <Text style={[styles.plName, { color: isDesktop ? Palette.white : theme.text }]}>
+                Liked Songs
+              </Text>
+              <Text style={[styles.plCount, { color: isDesktop ? '#B3B3B3' : theme.textSecondary }]}>
                 {likedTrackIds.length} {likedTrackIds.length === 1 ? 'song' : 'songs'}
               </Text>
             </View>
             <Ionicons
               name={isLiked ? 'checkmark-circle' : 'add-circle-outline'}
-              size={24}
-              color={isLiked ? Palette.brandGreen : theme.textSecondary}
+              size={23}
+              color={isLiked ? Palette.brandGreen : '#B3B3B3'}
             />
           </Pressable>
         }
         ListEmptyComponent={
           <Text style={[styles.emptyPlaylistsText, { color: theme.textSecondary }]}>
-            Tap &ldquo;New playlist&rdquo; to organize tracks into custom playlists.
+            Click &ldquo;+ New playlist&rdquo; to organize tracks into custom playlists.
           </Text>
         }
         renderItem={({ item }) => {
@@ -198,7 +242,11 @@ export function AddToPlaylistModal({ visible, track, onClose }: AddToPlaylistMod
                   await addTrackToPlaylist(item.id, track);
                 }
               }}
-              style={({ pressed }) => [styles.playlistRow, pressed && { opacity: 0.72 }]}
+              style={({ hovered, pressed }: { hovered?: boolean; pressed: boolean }) => [
+                styles.playlistRow,
+                hovered && styles.playlistRowHover,
+                pressed && { opacity: 0.72 },
+              ]}
             >
               {firstTrack || item.artworkUrl ? (
                 <TrackArtwork
@@ -206,26 +254,29 @@ export function AddToPlaylistModal({ visible, track, onClose }: AddToPlaylistMod
                   localArtworkUri={firstTrack?.localArtworkUri}
                   artworkAsset={item.artworkAsset ?? firstTrack?.artworkAsset}
                   dominantColor={firstTrack?.dominantColor}
-                  size={48}
+                  size={46}
                   borderRadius={4}
                 />
               ) : (
-                <View style={[styles.playlistIcon, { backgroundColor: theme.surfaceElevated }]}>
-                  <Ionicons name="musical-notes" size={20} color={theme.textSecondary} />
+                <View style={[styles.playlistIcon, { backgroundColor: '#383838' }]}>
+                  <Ionicons name="musical-notes" size={20} color="#B3B3B3" />
                 </View>
               )}
-              <View style={{ flex: 1 }}>
-                <Text style={[styles.plName, { color: theme.text }]} numberOfLines={1}>
+              <View style={{ flex: 1, minWidth: 0 }}>
+                <Text
+                  style={[styles.plName, { color: isDesktop ? Palette.white : theme.text }]}
+                  numberOfLines={1}
+                >
                   {item.name}
                 </Text>
-                <Text style={[styles.plCount, { color: theme.textSecondary }]}>
+                <Text style={[styles.plCount, { color: isDesktop ? '#B3B3B3' : theme.textSecondary }]}>
                   {item.trackIds.length} {item.trackIds.length === 1 ? 'song' : 'songs'}
                 </Text>
               </View>
               <Ionicons
                 name={alreadyAdded ? 'checkmark-circle' : 'add-circle-outline'}
-                size={24}
-                color={alreadyAdded ? Palette.brandGreen : theme.textSecondary}
+                size={23}
+                color={alreadyAdded ? Palette.brandGreen : '#B3B3B3'}
               />
             </Pressable>
           );
@@ -253,21 +304,26 @@ const styles = StyleSheet.create({
   },
   card: {
     width: '100%',
-    borderRadius: Radii.xl,
-    padding: Spacing.xl,
+    maxWidth: 440,
+    borderRadius: 10,
+    padding: 22,
+  },
+  cardTopRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    marginBottom: Spacing.lg,
   },
   heading: {
     fontFamily: FontFamily.bold,
-    fontSize: 18,
-    textAlign: 'center',
-    marginBottom: Spacing.lg,
+    fontSize: 19,
   },
   input: {
-    height: 46,
-    borderRadius: Radii.md,
+    height: 44,
+    borderRadius: 6,
     paddingHorizontal: Spacing.md,
     fontFamily: FontFamily.medium,
-    fontSize: 15,
+    fontSize: 14.5,
   },
   btnRow: {
     flexDirection: 'row',
@@ -277,31 +333,36 @@ const styles = StyleSheet.create({
     marginTop: Spacing.xl,
   },
   cancelBtn: {
-    paddingVertical: 10,
+    paddingVertical: 9,
     paddingHorizontal: 14,
   },
   cancelText: {
     fontFamily: FontFamily.semiBold,
-    fontSize: 15,
+    fontSize: 14,
   },
   saveBtn: {
     backgroundColor: Palette.brandGreen,
-    paddingVertical: 10,
+    paddingVertical: 9,
     paddingHorizontal: 22,
     borderRadius: Radii.pill,
   },
   saveText: {
     fontFamily: FontFamily.bold,
-    fontSize: 15,
-    color: '#121212',
+    fontSize: 14,
+    color: '#000000',
   },
   sheetHeader: {
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'space-between',
     paddingHorizontal: Spacing.lg,
-    paddingBottom: Spacing.md,
+    paddingBottom: 14,
     borderBottomWidth: StyleSheet.hairlineWidth,
+  },
+  sheetHeaderActions: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 14,
   },
   sheetTitle: {
     fontFamily: FontFamily.bold,
@@ -309,17 +370,17 @@ const styles = StyleSheet.create({
   },
   newPlaylistText: {
     fontFamily: FontFamily.bold,
-    fontSize: 14,
+    fontSize: 13.5,
     color: Palette.brandGreen,
   },
   listContent: {
-    paddingHorizontal: Spacing.lg,
+    paddingHorizontal: 12,
     paddingTop: Spacing.sm,
     paddingBottom: Spacing.md,
   },
   likedIconBox: {
-    width: 48,
-    height: 48,
+    width: 46,
+    height: 46,
     borderRadius: 4,
     alignItems: 'center',
     justifyContent: 'center',
@@ -327,22 +388,27 @@ const styles = StyleSheet.create({
   playlistRow: {
     flexDirection: 'row',
     alignItems: 'center',
-    paddingVertical: 10,
+    paddingVertical: 9,
+    paddingHorizontal: 8,
+    borderRadius: 6,
     gap: 12,
   },
+  playlistRowHover: {
+    backgroundColor: 'rgba(255,255,255,0.08)',
+  },
   playlistIcon: {
-    width: 48,
-    height: 48,
+    width: 46,
+    height: 46,
     borderRadius: 4,
     alignItems: 'center',
     justifyContent: 'center',
   },
   plName: {
     fontFamily: FontFamily.semiBold,
-    fontSize: 15,
+    fontSize: 14.5,
   },
   plCount: {
-    fontFamily: FontFamily.medium,
+    fontFamily: FontFamily.regular,
     fontSize: 12,
     marginTop: 2,
   },
@@ -350,5 +416,6 @@ const styles = StyleSheet.create({
     fontFamily: FontFamily.regular,
     fontSize: 13,
     paddingVertical: 14,
+    paddingHorizontal: 8,
   },
 });
