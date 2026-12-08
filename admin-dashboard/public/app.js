@@ -1,7 +1,7 @@
 (() => {
   'use strict';
 
-  const ONLINE_WINDOW_MS = 3 * 60 * 1000; // Heartbeat is every 90s -> Online within 3 mins
+  const ONLINE_WINDOW_MS = 3 * 60 * 1000;
   const ACTIVE_24H_MS = 24 * 60 * 60 * 1000;
   const AUTO_REFRESH_MS = 15 * 1000;
 
@@ -92,13 +92,13 @@
 
   function platformBadgeMeta(rawPlatform) {
     const p = String(rawPlatform || 'unknown').toLowerCase();
-    if (p === 'android') return { code: 'AND', label: 'Android', cls: 'platform-android' };
-    if (p === 'ios') return { code: 'iOS', label: 'iOS', cls: 'platform-ios' };
-    if (p === 'windows') return { code: 'WIN', label: 'Windows', cls: 'platform-windows' };
-    if (p === 'macos') return { code: 'MAC', label: 'macOS', cls: 'platform-macos' };
-    if (p === 'linux') return { code: 'LNX', label: 'Linux', cls: '' };
-    if (p === 'web') return { code: 'WEB', label: 'Web', cls: '' };
-    return { code: 'DEV', label: rawPlatform || 'Unknown', cls: '' };
+    if (p === 'android') return { code: 'AND', label: 'Android' };
+    if (p === 'ios') return { code: 'IOS', label: 'iOS' };
+    if (p === 'windows') return { code: 'WIN', label: 'Windows' };
+    if (p === 'macos') return { code: 'MAC', label: 'macOS' };
+    if (p === 'linux') return { code: 'LNX', label: 'Linux' };
+    if (p === 'web') return { code: 'WEB', label: 'Web' };
+    return { code: 'NOD', label: rawPlatform || 'Unknown' };
   }
 
   function createEl(tag, className, text) {
@@ -141,7 +141,7 @@
   function updateKpis(devices) {
     const total = devices.length;
     let onlineCount = 0;
-    let playingCount = 0;
+    let activeStreamCount = 0;
     let active24hCount = 0;
     let signedInCount = 0;
     let totalLaunches = 0;
@@ -151,7 +151,7 @@
       const online = isDeviceOnline(d);
       if (online) {
         onlineCount += 1;
-        if (d.is_playing && d.now_playing) playingCount += 1;
+        if (d.is_playing && d.now_playing) activeStreamCount += 1;
       }
       if (isDeviceActive24h(d)) active24hCount += 1;
       if (d.user_email) signedInCount += 1;
@@ -162,19 +162,19 @@
     }
 
     kpiTotal.textContent = String(total);
-    kpiLaunches.textContent = `${totalLaunches.toLocaleString()} total app sessions`;
+    kpiLaunches.textContent = `${totalLaunches.toLocaleString()} total sessions`;
     kpiOnline.textContent = String(onlineCount);
-    kpiPlaying.textContent = `${playingCount} currently streaming audio`;
+    kpiPlaying.textContent = `${activeStreamCount} active streams`;
     kpi24h.textContent = String(active24hCount);
-    kpiAuthenticated.textContent = `${signedInCount} signed-in accounts`;
+    kpiAuthenticated.textContent = `${signedInCount} authenticated`;
 
     kpiPlatforms.replaceChildren();
     const entries = Object.entries(platformCounts).sort((a, b) => b[1] - a[1]);
     if (entries.length === 0) {
-      kpiPlatforms.appendChild(createEl('span', 'mini-pill', 'No devices yet'));
+      kpiPlatforms.appendChild(createEl('span', 'mini-pill', '—'));
     } else {
       for (const [label, count] of entries) {
-        kpiPlatforms.appendChild(createEl('span', 'mini-pill', `${label}: ${count}`));
+        kpiPlatforms.appendChild(createEl('span', 'mini-pill', `${label} ${count}`));
       }
     }
   }
@@ -219,7 +219,7 @@
 
   function renderTable() {
     const filtered = getFilteredDevices();
-    tableCountLabel.textContent = `Registered Devices (${filtered.length} of ${allDevices.length})`;
+    tableCountLabel.textContent = `Nodes (${filtered.length}/${allDevices.length})`;
 
     devicesTbody.replaceChildren();
 
@@ -239,27 +239,28 @@
       const online = isDeviceOnline(d);
       const pMeta = platformBadgeMeta(d.platform);
 
-      // Column 1: Sticky Row Header (Device & Model)
+      // Column 1: Endpoint
       const th = document.createElement('th');
       th.scope = 'row';
       const devWrap = createEl('div', 'device-cell');
-      const badge = createEl('div', `platform-badge ${pMeta.cls}`.trim(), pMeta.code);
+      const badge = createEl('div', 'platform-badge', pMeta.code);
       const devText = document.createElement('div');
-      devText.appendChild(createEl('span', 'cell-primary', d.device_name || 'Unknown Device'));
-      const modelParts = [d.brand, d.device_model]
-        .filter((v) => v && v !== d.device_name)
-        .join(' • ');
-      devText.appendChild(
-        createEl('span', 'cell-secondary', modelParts || pMeta.label)
-      );
-      const shortId = String(d.device_id || '').slice(0, 16);
-      const idSpan = createEl('span', 'cell-mono', shortId ? `ID: ${shortId}…` : '');
-      idSpan.title = String(d.device_id || '');
+      const cleanName = d.device_name || 'Endpoint';
+      const cleanModel = d.device_model || '';
+      devText.appendChild(createEl('span', 'cell-primary', cleanName));
+      const modelParts = [d.brand, cleanModel]
+        .filter((v) => v && v !== cleanName)
+        .join(' · ');
+      devText.appendChild(createEl('span', 'cell-secondary', modelParts || pMeta.label));
+      const rawId = String(d.display_id || d.device_id || '');
+      const shortId = rawId.slice(0, 12);
+      const idSpan = createEl('span', 'cell-mono', shortId ? `${shortId}` : '');
+      idSpan.title = rawId;
       devText.appendChild(idSpan);
       devWrap.append(badge, devText);
       th.appendChild(devWrap);
 
-      // Column 2: Live Status + Now Playing
+      // Column 2: State
       const tdStatus = document.createElement('td');
       const statusWrap = document.createElement('div');
       const statusPill = createEl(
@@ -267,40 +268,40 @@
         `status-badge ${online ? 'status-online' : 'status-offline'}`,
         online
           ? d.is_playing && d.now_playing
-            ? 'LIVE • Playing'
-            : 'ONLINE'
-          : `Offline (${formatRelativeTime(d.last_seen_at)})`
+            ? 'Online · Active'
+            : 'Online'
+          : `Idle · ${formatRelativeTime(d.last_seen_at)}`
       );
       statusWrap.appendChild(statusPill);
       if (d.now_playing && (online || d.is_playing)) {
-        const songEl = createEl('span', 'playing-track', `♫ ${d.now_playing}`);
-        songEl.title = String(d.now_playing);
-        statusWrap.appendChild(songEl);
+        const streamEl = createEl('span', 'workload-text', d.now_playing);
+        streamEl.title = String(d.now_playing);
+        statusWrap.appendChild(streamEl);
       }
       tdStatus.appendChild(statusWrap);
 
-      // Column 3: OS & Form Factor
+      // Column 3: Environment
       const tdOs = document.createElement('td');
       const osWrap = document.createElement('div');
       const osTitle = [d.os_name || pMeta.label, d.os_version].filter(Boolean).join(' ');
       osWrap.appendChild(createEl('span', 'cell-primary', osTitle || pMeta.label));
       osWrap.appendChild(
-        createEl('span', 'cell-secondary', `${d.device_type || 'Device'} • ${pMeta.label}`)
+        createEl('span', 'cell-secondary', `${d.device_type || 'Client'} · ${pMeta.label}`)
       );
       tdOs.appendChild(osWrap);
 
-      // Column 4: User Account
+      // Column 4: Identity
       const tdUser = document.createElement('td');
       const userWrap = document.createElement('div');
       userWrap.appendChild(
-        createEl('span', 'cell-primary', d.user_name || (d.user_email ? 'Listener' : 'Guest'))
+        createEl('span', 'cell-primary', d.user_name || (d.user_email ? 'User' : 'Anonymous'))
       );
       userWrap.appendChild(
-        createEl('span', 'cell-secondary', d.user_email || 'Guest (Not signed in)')
+        createEl('span', 'cell-secondary', d.user_email || 'Unauthenticated')
       );
       tdUser.appendChild(userWrap);
 
-      // Column 5: App & OTA Build
+      // Column 5: Build
       const tdVersion = document.createElement('td');
       const verWrap = document.createElement('div');
       verWrap.appendChild(
@@ -308,13 +309,13 @@
       );
       const otaText = d.ota_update_id
         ? d.ota_update_id === 'embedded'
-          ? 'Embedded Binary'
-          : `OTA ${String(d.ota_update_id).slice(0, 8)}`
-        : 'Embedded Binary';
+          ? 'base'
+          : String(d.ota_update_id).slice(0, 8)
+        : 'base';
       verWrap.appendChild(createEl('span', 'ota-tag', otaText));
       tdVersion.appendChild(verWrap);
 
-      // Column 6: Last Active / First Seen / Launches
+      // Column 6: Seen
       const tdActivity = document.createElement('td');
       const actWrap = document.createElement('div');
       actWrap.appendChild(
@@ -324,12 +325,12 @@
         createEl(
           'span',
           'cell-secondary',
-          `Installed ${formatShortDate(d.first_seen_at)} • ${Number(d.launch_count || 1)} opens`
+          `First ${formatShortDate(d.first_seen_at)} · ${Number(d.launch_count || 1)}x`
         )
       );
       tdActivity.appendChild(actWrap);
 
-      // Column 7: Manage
+      // Column 7: Action
       const tdManage = document.createElement('td');
       const removeBtn = createEl('button', 'remove-row-btn', 'Remove');
       removeBtn.type = 'button';
@@ -365,7 +366,7 @@
 
       const data = await res.json();
       if (!res.ok) {
-        throw new Error(data?.error || `Failed to load devices (${res.status})`);
+        throw new Error(data?.error || `Request failed (${res.status})`);
       }
 
       dashboardErrorBox.hidden = true;
@@ -387,10 +388,10 @@
         minute: '2-digit',
         second: '2-digit',
       });
-      lastUpdatedText.textContent = `Last synced at ${nowStr}`;
+      lastUpdatedText.textContent = `Updated ${nowStr}`;
     } catch (err) {
       dashboardErrorBox.textContent =
-        err instanceof Error ? err.message : 'Unable to reach fleet telemetry endpoint.';
+        err instanceof Error ? err.message : 'Unable to load records.';
       dashboardErrorBox.hidden = false;
     } finally {
       refreshBtn.disabled = false;
@@ -400,9 +401,10 @@
 
   function openRemoveDialog(device) {
     pendingDeleteDevice = device;
-    confirmDesc.textContent = `Remove "${device.device_name || device.device_id}" (${
-      device.user_email || 'Guest'
-    }) from your fleet history? If Musify is opened again on that device, it will re-register automatically.`;
+    const cleanName = device.device_name || 'endpoint';
+    confirmDesc.textContent = `Remove "${cleanName}" (${
+      device.user_email || 'unauthenticated'
+    }) from history?`;
     if (typeof confirmDialog.showModal === 'function') {
       confirmDialog.showModal();
     }
@@ -434,40 +436,40 @@
         confirmDialog.close();
       } else {
         const payload = await res.json().catch(() => ({}));
-        throw new Error(payload?.error || 'Failed to remove device');
+        throw new Error(payload?.error || 'Failed to remove record');
       }
     } catch (err) {
       dashboardErrorBox.textContent =
-        err instanceof Error ? err.message : 'Failed to remove device.';
+        err instanceof Error ? err.message : 'Failed to remove record.';
       dashboardErrorBox.hidden = false;
       confirmDialog.close();
     } finally {
       pendingDeleteDevice = null;
       confirmRemoveBtn.disabled = false;
-      confirmRemoveBtn.textContent = 'Remove Device';
+      confirmRemoveBtn.textContent = 'Remove';
     }
   });
 
   function exportCsv() {
     const rows = getFilteredDevices();
     const headers = [
-      'Device ID',
+      'Node ID',
       'Platform',
-      'Device Name',
-      'Brand',
+      'Endpoint',
+      'Vendor',
       'Model',
       'OS',
       'OS Version',
-      'Form Factor',
-      'Status',
-      'User Name',
-      'User Email',
-      'App Version',
-      'OTA Update ID',
-      'Now Playing',
+      'Type',
+      'State',
+      'Identity',
+      'Email',
+      'Version',
+      'Build ID',
+      'Activity',
       'Sessions',
       'First Seen',
-      'Last Active',
+      'Last Seen',
     ];
 
     const escapeCsv = (val) => {
@@ -482,19 +484,19 @@
     for (const d of rows) {
       lines.push(
         [
-          d.device_id,
+          String(d.display_id || d.device_id || ''),
           d.platform,
-          d.device_name,
+          d.device_name || '',
           d.brand,
-          d.device_model,
+          d.device_model || '',
           d.os_name,
           d.os_version,
           d.device_type,
-          isDeviceOnline(d) ? 'Online' : 'Offline',
+          isDeviceOnline(d) ? 'Online' : 'Idle',
           d.user_name,
-          d.user_email || 'Guest',
+          d.user_email || 'Anonymous',
           d.app_version,
-          d.ota_update_id || 'embedded',
+          d.ota_update_id || 'base',
           d.now_playing || '',
           d.launch_count || 1,
           d.first_seen_at,
@@ -509,14 +511,13 @@
     const url = URL.createObjectURL(blob);
     const link = document.createElement('a');
     link.href = url;
-    link.download = `musify-devices-${new Date().toISOString().slice(0, 10)}.csv`;
+    link.download = `endpoints-${new Date().toISOString().slice(0, 10)}.csv`;
     document.body.appendChild(link);
     link.click();
     link.remove();
     URL.revokeObjectURL(url);
   }
 
-  // Password Show/Hide Toggle
   togglePasswordBtn.addEventListener('click', () => {
     const showing = passwordInput.type === 'text';
     passwordInput.type = showing ? 'password' : 'text';
@@ -524,12 +525,11 @@
     togglePasswordBtn.setAttribute('aria-pressed', String(!showing));
   });
 
-  // Hardcoded Super Admin Sign-In Handler
   loginForm.addEventListener('submit', async (event) => {
     event.preventDefault();
     loginErrorBox.hidden = true;
     loginSubmitBtn.disabled = true;
-    loginSubmitBtn.textContent = 'Signing in…';
+    loginSubmitBtn.textContent = 'Verifying…';
 
     try {
       const res = await fetch('/api/login', {
@@ -544,7 +544,7 @@
 
       const payload = await res.json().catch(() => ({}));
       if (!res.ok || !payload.authenticated) {
-        throw new Error(payload?.error || 'Invalid Super Admin credentials.');
+        throw new Error(payload?.error || 'Invalid credentials.');
       }
 
       passwordInput.value = '';
@@ -552,7 +552,7 @@
       await fetchFleetDevices();
     } catch (err) {
       loginErrorBox.textContent =
-        err instanceof Error ? err.message : 'Sign-in failed. Please try again.';
+        err instanceof Error ? err.message : 'Authentication failed.';
       loginErrorBox.hidden = false;
     } finally {
       loginSubmitBtn.disabled = false;
@@ -560,7 +560,6 @@
     }
   });
 
-  // Logout
   logoutBtn.addEventListener('click', async () => {
     try {
       await fetch('/api/logout', { method: 'POST', credentials: 'same-origin' });
@@ -571,7 +570,6 @@
     showView('login');
   });
 
-  // Filters & Search
   for (const btn of filterButtons) {
     btn.addEventListener('click', () => {
       for (const b of filterButtons) b.classList.remove('active');
@@ -590,7 +588,6 @@
   refreshBtn.addEventListener('click', () => fetchFleetDevices());
   exportCsvBtn.addEventListener('click', exportCsv);
 
-  // Initial Session Check
   (async () => {
     try {
       const res = await fetch('/api/login', {

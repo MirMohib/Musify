@@ -4,52 +4,38 @@
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
     <meta name="color-scheme" content="dark" />
-    <title>Musify — Super Admin Fleet Console</title>
+    <meta name="robots" content="noindex, nofollow" />
+    <title>Console</title>
     <link rel="preconnect" href="https://fonts.googleapis.com" />
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
     <link
-      href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;500;600;700;800&display=swap"
+      href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap"
       rel="stylesheet"
     />
     <link rel="stylesheet" href="/styles.css" />
   </head>
   <body>
-    <!-- Boot / Session Check Screen -->
+    <!-- Minimal Boot State -->
     <div id="boot-screen" class="boot-screen" role="status" aria-live="polite">
       <div class="spinner" aria-hidden="true"></div>
-      <p class="boot-label">Verifying Super Admin session…</p>
     </div>
 
-    <!-- Hardcoded Super Admin Sign-In Screen -->
+    <!-- Minimal Neutral Sign-In Screen -->
     <main id="login-view" class="auth-shell" hidden>
       <section class="auth-card" aria-labelledby="login-heading">
-        <div class="brand-row">
-          <div class="brand-logo" aria-hidden="true">
-            <svg viewBox="0 0 24 24" width="24" height="24" fill="none">
-              <circle cx="12" cy="12" r="10" fill="#1ED760" />
-              <path
-                d="M7.5 10.2c3.1-.9 6.5-.7 9.2.7M8.2 13.1c2.5-.7 5.2-.5 7.4.6M9 15.8c1.9-.5 3.9-.4 5.5.4"
-                stroke="#0B0B0C"
-                stroke-width="1.8"
-                stroke-linecap="round"
-              />
-            </svg>
+        <div class="auth-header">
+          <div class="mark" aria-hidden="true">
+            <span class="mark-inner"></span>
           </div>
-          <div>
-            <span class="eyebrow">Restricted Access</span>
-            <h1 id="login-heading" class="auth-title">Musify Super Admin</h1>
-          </div>
+          <h1 id="login-heading" class="auth-title">Sign in</h1>
+          <p class="auth-subtitle">Enter operator credentials to access console.</p>
         </div>
-
-        <p class="auth-subtitle">
-          Sign in to monitor active installations, live online devices, OS versions, and OTA builds across Android, iOS, Windows, and macOS.
-        </p>
 
         <div id="login-error" class="alert-box alert-error" role="alert" hidden></div>
 
         <form id="login-form" class="auth-form">
           <div class="field-group">
-            <label for="admin-email">Super Admin Email / ID</label>
+            <label for="admin-email">Identifier</label>
             <input
               type="email"
               id="admin-email"
@@ -57,13 +43,13 @@
               autocomplete="username"
               spellcheck="false"
               enterkeyhint="next"
-              placeholder="mohib@musify.admin"
+              placeholder="name@domain.com"
               required
             />
           </div>
 
           <div class="field-group">
-            <label for="admin-password">Password</label>
+            <label for="admin-password">Passkey</label>
             <div class="password-input-wrap">
               <input
                 type="password"
@@ -71,7 +57,7 @@
                 name="password"
                 autocomplete="current-password"
                 enterkeyhint="done"
-                placeholder="Enter Super Admin password"
+                placeholder="••••••••••••"
                 required
               />
               <button
@@ -93,88 +79,77 @@
       </section>
     </main>
 
-    <!-- Authenticated Super Admin Fleet Dashboard -->
+    <!-- Minimal Telemetry & Endpoints Console -->
     <div id="dashboard-view" class="dashboard-shell" hidden>
       <header class="topbar">
         <div class="topbar-brand">
-          <div class="brand-logo" aria-hidden="true">
-            <svg viewBox="0 0 24 24" width="22" height="22" fill="none">
-              <circle cx="12" cy="12" r="10" fill="#1ED760" />
-              <path
-                d="M7.5 10.2c3.1-.9 6.5-.7 9.2.7M8.2 13.1c2.5-.7 5.2-.5 7.4.6M9 15.8c1.9-.5 3.9-.4 5.5.4"
-                stroke="#0B0B0C"
-                stroke-width="1.8"
-                stroke-linecap="round"
-              />
-            </svg>
+          <div class="mark mark-sm" aria-hidden="true">
+            <span class="mark-inner"></span>
           </div>
-          <div>
-            <div class="topbar-title-row">
-              <h1 class="topbar-title">Musify Fleet Console</h1>
-              <span class="live-pill">
-                <span class="pulse-dot" aria-hidden="true"></span>
-                Live Telemetry
-              </span>
-            </div>
-            <p id="last-updated-text" class="topbar-meta">Syncing fleet data…</p>
+          <div class="topbar-titles">
+            <h1 class="topbar-title">Endpoints</h1>
+            <span class="divider-dot" aria-hidden="true">/</span>
+            <span id="last-updated-text" class="topbar-meta">Syncing…</span>
           </div>
         </div>
 
         <div class="topbar-actions">
           <label class="auto-refresh-toggle">
             <input type="checkbox" id="auto-refresh-checkbox" checked />
-            <span>Auto-refresh (15s)</span>
+            <span>Auto 15s</span>
           </label>
           <button type="button" id="refresh-btn" class="secondary-btn">Refresh</button>
-          <button type="button" id="export-csv-btn" class="secondary-btn">Export CSV</button>
-          <button type="button" id="logout-btn" class="danger-outline-btn">Sign Out</button>
+          <button type="button" id="export-csv-btn" class="secondary-btn">Export</button>
+          <button type="button" id="logout-btn" class="secondary-btn">Sign out</button>
         </div>
       </header>
 
       <main class="dashboard-main">
-        <!-- SQL Setup Notice if schema.sql hasn't been executed yet -->
         <section id="schema-warning" class="alert-box alert-warning" role="status" hidden>
-          <strong>One-time Supabase SQL Setup Pending:</strong>
+          <strong>Schema not initialized:</strong>
           <span id="schema-warning-text">
-            Open your Supabase Dashboard → SQL Editor and run <code>supabase/schema.sql</code> once to activate the <code>musify_devices</code> table.
+            Run the SQL migration once in your database SQL Editor to enable telemetry storage.
           </span>
         </section>
 
         <section id="dashboard-error" class="alert-box alert-error" role="alert" hidden></section>
 
-        <!-- Summary KPI Cards -->
-        <section class="kpi-grid" aria-label="Fleet summary statistics">
+        <!-- Clean Minimal Metrics Strip -->
+        <section class="kpi-grid" aria-label="Summary metrics">
           <article class="kpi-card">
-            <span class="kpi-label">Total Installed Devices</span>
+            <span class="kpi-label">Registered Nodes</span>
             <strong id="kpi-total" class="kpi-value">0</strong>
-            <span id="kpi-launches" class="kpi-sub">0 total app sessions</span>
-          </article>
-
-          <article class="kpi-card kpi-card-highlight">
-            <span class="kpi-label">Online Right Now</span>
-            <strong id="kpi-online" class="kpi-value kpi-green">0</strong>
-            <span id="kpi-playing" class="kpi-sub">0 currently streaming audio</span>
+            <span id="kpi-launches" class="kpi-sub">0 total sessions</span>
           </article>
 
           <article class="kpi-card">
-            <span class="kpi-label">Active in Last 24h</span>
+            <span class="kpi-label">Online Now</span>
+            <div class="kpi-inline">
+              <span class="live-dot" aria-hidden="true"></span>
+              <strong id="kpi-online" class="kpi-value">0</strong>
+            </div>
+            <span id="kpi-playing" class="kpi-sub">0 active workloads</span>
+          </article>
+
+          <article class="kpi-card">
+            <span class="kpi-label">24h Active</span>
             <strong id="kpi-24h" class="kpi-value">0</strong>
-            <span id="kpi-authenticated" class="kpi-sub">0 signed-in accounts</span>
+            <span id="kpi-authenticated" class="kpi-sub">0 authenticated</span>
           </article>
 
           <article class="kpi-card">
-            <span class="kpi-label">Platform Breakdown</span>
+            <span class="kpi-label">Runtime Distribution</span>
             <div id="kpi-platforms" class="platform-pills">
-              <span class="mini-pill">No devices yet</span>
+              <span class="mini-pill">—</span>
             </div>
           </article>
         </section>
 
-        <!-- Filter & Search Controls -->
-        <section class="controls-bar" aria-label="Filter devices">
-          <div class="filter-tabs" role="tablist" aria-label="Platform filters">
-            <button type="button" class="tab-chip active" data-filter="all">All Devices</button>
-            <button type="button" class="tab-chip" data-filter="online">Online Now</button>
+        <!-- Minimal Filter & Search Toolbar -->
+        <section class="controls-bar" aria-label="Filter endpoints">
+          <div class="filter-tabs" role="tablist" aria-label="OS filters">
+            <button type="button" class="tab-chip active" data-filter="all">All</button>
+            <button type="button" class="tab-chip" data-filter="online">Online</button>
             <button type="button" class="tab-chip" data-filter="android">Android</button>
             <button type="button" class="tab-chip" data-filter="ios">iOS</button>
             <button type="button" class="tab-chip" data-filter="windows">Windows</button>
@@ -183,18 +158,18 @@
           </div>
 
           <div class="search-box">
-            <label for="device-search" class="sr-only">Search devices</label>
+            <label for="device-search" class="sr-only">Filter records</label>
             <input
               type="search"
               id="device-search"
-              placeholder="Search device, model, OS, user email, song, or OTA ID…"
+              placeholder="Filter by hardware, OS, user, or build…"
               enterkeyhint="search"
               autocomplete="off"
             />
           </div>
         </section>
 
-        <!-- Responsive Semantic Fleet Data Table -->
+        <!-- Semantic Responsive Endpoints Table -->
         <section class="table-card">
           <div
             tabindex="0"
@@ -204,18 +179,18 @@
           >
             <table id="devices-table">
               <caption id="devices-table-caption" class="table-caption">
-                <span id="table-count-label">Registered Devices (0)</span>
-                <span class="caption-hint">Online status updates automatically every 90s heartbeat</span>
+                <span id="table-count-label">Nodes (0)</span>
+                <span class="caption-hint">90s heartbeat window</span>
               </caption>
               <thead>
                 <tr>
-                  <th scope="col">Device &amp; Model</th>
-                  <th scope="col">Live Status</th>
-                  <th scope="col">OS &amp; Form Factor</th>
-                  <th scope="col">User Account</th>
-                  <th scope="col">App &amp; OTA Build</th>
-                  <th scope="col">Last Active / First Seen</th>
-                  <th scope="col">Manage</th>
+                  <th scope="col">Endpoint</th>
+                  <th scope="col">State</th>
+                  <th scope="col">Environment</th>
+                  <th scope="col">Identity</th>
+                  <th scope="col">Build</th>
+                  <th scope="col">Seen</th>
+                  <th scope="col"><span class="sr-only">Actions</span></th>
                 </tr>
               </thead>
               <tbody id="devices-tbody"></tbody>
@@ -223,24 +198,22 @@
           </div>
 
           <div id="empty-state" class="empty-state" hidden>
-            <p class="empty-title">No matching devices found</p>
-            <p class="empty-subtitle">
-              As soon as any phone or PC opens Musify with the latest OTA update, it will appear here automatically.
-            </p>
+            <p class="empty-title">No active records</p>
+            <p class="empty-subtitle">Connected client endpoints will appear here automatically.</p>
           </div>
         </section>
       </main>
     </div>
 
-    <!-- Native Confirmation Dialog for Removing a Device Entry -->
+    <!-- Minimal Confirmation Dialog -->
     <dialog id="confirm-remove-dialog" class="confirm-dialog">
-      <h2 class="dialog-title">Remove device record?</h2>
+      <h2 class="dialog-title">Remove endpoint record?</h2>
       <p id="confirm-remove-desc" class="dialog-desc">
-        This removes the device from your fleet history. If the app is opened again on that device, it will re-register automatically.
+        This removes the record from history until the client reconnects.
       </p>
       <div class="dialog-actions">
         <button type="button" id="cancel-remove-btn" class="secondary-btn">Cancel</button>
-        <button type="button" id="confirm-remove-btn" class="danger-solid-btn">Remove Device</button>
+        <button type="button" id="confirm-remove-btn" class="danger-solid-btn">Remove</button>
       </div>
     </dialog>
 

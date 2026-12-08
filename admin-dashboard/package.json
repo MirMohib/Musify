@@ -1,8 +1,8 @@
 {
-  "name": "musify-super-admin",
+  "name": "ops-console",
   "version": "1.0.0",
   "private": true,
-  "description": "Standalone Super Admin Device Fleet Console for Musify (Vercel ready)",
+  "description": "Minimal telemetry & node management console",
   "scripts": {
     "dev": "node dev-server.mjs",
     "start": "node dev-server.mjs"

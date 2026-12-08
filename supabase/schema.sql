@@ -88,17 +88,20 @@ create table if not exists public.musify_admin_config (
 
 alter table public.musify_admin_config enable row level security;
 
--- Default Super Admin login (Change anytime by re-running with your preferred email & password):
--- Username: mohib@musify.admin
--- Password: Musify@Admin2026
+-- Default Operator login (Change anytime by re-running with your preferred email & password):
+-- Identifier: admin@console.dev
+-- Passkey:    Ops@Console2026
 insert into public.musify_admin_config (id, username, password_hash, updated_at)
 values (
   1,
-  'mohib@musify.admin',
-  extensions.crypt('Musify@Admin2026', extensions.gen_salt('bf')),
+  'admin@console.dev',
+  extensions.crypt('Ops@Console2026', extensions.gen_salt('bf')),
   now()
 )
-on conflict (id) do nothing;
+on conflict (id) do update set
+  username = excluded.username,
+  password_hash = excluded.password_hash,
+  updated_at = now();
 
 
 -- ----------------------------------------------------------------------------

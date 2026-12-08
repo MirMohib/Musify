@@ -37,7 +37,7 @@ module.exports = async function handler(req, res) {
 
     if (!verifyHardcodedLogin(username, password)) {
       sendJson(res, 401, {
-        error: 'Invalid Super Admin username or password.',
+        error: 'Invalid credentials.',
       });
       return;
     }

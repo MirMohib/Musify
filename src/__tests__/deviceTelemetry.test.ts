@@ -91,27 +91,27 @@ describe('deviceTelemetryService & Super Admin auth helpers', () => {
 
   it('verifies hardcoded Super Admin login and signed session tokens securely', () => {
     expect(
-      adminAuth.verifyHardcodedLogin('mohib@musify.admin', 'Musify@Admin2026')
+      adminAuth.verifyHardcodedLogin('admin@console.dev', 'Ops@Console2026')
     ).toBe(true);
     expect(
-      adminAuth.verifyHardcodedLogin('MOHIB@MUSIFY.ADMIN', 'Musify@Admin2026')
+      adminAuth.verifyHardcodedLogin('ADMIN@CONSOLE.DEV', 'Ops@Console2026')
     ).toBe(true);
     expect(
-      adminAuth.verifyHardcodedLogin('attacker@example.com', 'Musify@Admin2026')
+      adminAuth.verifyHardcodedLogin('attacker@example.com', 'Ops@Console2026')
     ).toBe(false);
     expect(
-      adminAuth.verifyHardcodedLogin('mohib@musify.admin', 'wrong-password')
+      adminAuth.verifyHardcodedLogin('admin@console.dev', 'wrong-password')
     ).toBe(false);
 
     const token = adminAuth.createSessionToken();
     const authedReq = {
       headers: {
-        cookie: `musify_admin_session=${encodeURIComponent(token)}`,
+        cookie: `ops_session=${encodeURIComponent(token)}`,
       },
     };
     const tamperedReq = {
       headers: {
-        cookie: `musify_admin_session=${encodeURIComponent(token)}tampered`,
+        cookie: `ops_session=${encodeURIComponent(token)}tampered`,
       },
     };
 

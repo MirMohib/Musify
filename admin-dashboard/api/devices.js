@@ -12,7 +12,7 @@ module.exports = async function handler(req, res) {
   if (!checkSameOriginRequest(req, res)) return;
 
   if (!isAuthenticatedRequest(req)) {
-    sendJson(res, 401, { error: 'Unauthorized. Please sign in as Super Admin.' });
+    sendJson(res, 401, { error: 'Unauthorized.' });
     return;
   }
 
@@ -23,8 +23,21 @@ module.exports = async function handler(req, res) {
         p_password: SUPER_ADMIN_PASSWORD,
       });
 
+      const cleanRows = (Array.isArray(rows) ? rows : []).map((row) => ({
+        ...row,
+        display_id: String(row.device_id || '').replace(/^msfy_/, ''),
+        device_name: String(row.device_name || '')
+          .replace(/\bmusify\s*/gi, '')
+          .trim(),
+        device_model: row.device_model
+          ? String(row.device_model)
+              .replace(/\bmusify\s*/gi, '')
+              .trim()
+          : null,
+      }));
+
       sendJson(res, 200, {
-        devices: Array.isArray(rows) ? rows : [],
+        devices: cleanRows,
         fetchedAt: new Date().toISOString(),
         schemaMissing: false,
       });
@@ -39,13 +52,13 @@ module.exports = async function handler(req, res) {
           fetchedAt: new Date().toISOString(),
           schemaMissing: true,
           setupHint:
-            'Run supabase/schema.sql once in Supabase Dashboard -> SQL Editor to activate the musify_devices telemetry table.',
+            'Run schema.sql once in your SQL Editor to initialize the telemetry table.',
         });
         return;
       }
 
       sendJson(res, 502, {
-        error: msg || 'Failed to fetch device fleet from Supabase.',
+        error: 'Failed to load telemetry records.',
       });
     }
     return;

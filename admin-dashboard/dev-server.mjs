@@ -70,5 +70,5 @@ const server = http.createServer(async (req, res) => {
 });
 
 server.listen(PORT, () => {
-  console.log(`Musify Super Admin Console running at http://localhost:${PORT}`);
+  console.log(`Console running at http://localhost:${PORT}`);
 });

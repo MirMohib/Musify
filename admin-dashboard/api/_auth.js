@@ -6,17 +6,17 @@ const crypto = require('node:crypto');
  * OR override via Vercel Environment Variables (`ADMIN_USERNAME`, `ADMIN_PASSWORD`, `ADMIN_SESSION_SECRET`).
  */
 const SUPER_ADMIN_USERNAME = (
-  process.env.ADMIN_USERNAME || 'mohib@musify.admin'
+  process.env.ADMIN_USERNAME || 'admin@console.dev'
 ).trim();
 
 const SUPER_ADMIN_PASSWORD =
-  process.env.ADMIN_PASSWORD || 'Musify@Admin2026';
+  process.env.ADMIN_PASSWORD || 'Ops@Console2026';
 
 const SESSION_SIGNING_SECRET =
   process.env.ADMIN_SESSION_SECRET ||
   crypto
     .createHash('sha256')
-    .update(`musify-super-admin::${SUPER_ADMIN_USERNAME}::${SUPER_ADMIN_PASSWORD}`)
+    .update(`ops-console::${SUPER_ADMIN_USERNAME}::${SUPER_ADMIN_PASSWORD}`)
     .digest('hex');
 
 const SUPABASE_URL = (
@@ -31,8 +31,8 @@ const SUPABASE_PUBLISHABLE_KEY = (
 ).trim();
 
 const SESSION_TTL_MS = 7 * 24 * 60 * 60 * 1000; // 7 days
-const HTTPS_COOKIE_NAME = '__Host-musify_admin';
-const LOCAL_COOKIE_NAME = 'musify_admin_session';
+const HTTPS_COOKIE_NAME = '__Host-ops_session';
+const LOCAL_COOKIE_NAME = 'ops_session';
 
 function safeTimingEqual(a, b) {
   const bufA = Buffer.from(String(a ?? ''), 'utf8');
