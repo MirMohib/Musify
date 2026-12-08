@@ -18,6 +18,7 @@ import { AppUpdateBanner } from '@/components/AppUpdateBanner';
 import { DesktopShell } from '@/components/desktop/DesktopShell';
 import { WebAlertHost } from '@/components/desktop/WebAlertHost';
 import { useIsDesktop } from '@/hooks/useIsDesktop';
+import { startDeviceTelemetryLoop } from '@/services/telemetry/deviceTelemetryService';
 import { useAppUpdateStore } from '@/store/useAppUpdateStore';
 import { useAuthStore } from '@/store/useAuthStore';
 import { useDownloadStore } from '@/store/useDownloadStore';
@@ -118,13 +119,17 @@ export default function RootLayout() {
   useEffect(() => {
     if (!storesReady || offlineOnly) return;
     checkUpdatesInBackground().catch(() => {});
+    const stopTelemetry = startDeviceTelemetryLoop();
     const sub = AppState.addEventListener('change', (nextState) => {
       if (nextState === 'active') {
         checkUpdatesInBackground().catch(() => {});
         useAuthStore.getState().syncNow().catch(() => {});
       }
     });
-    return () => sub.remove();
+    return () => {
+      stopTelemetry();
+      sub.remove();
+    };
   }, [storesReady, offlineOnly, checkUpdatesInBackground]);
 
   const coreReady = fontsLoaded && storesReady;

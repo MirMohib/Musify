@@ -1,0 +1,13 @@
+{
+  "name": "musify-super-admin",
+  "version": "1.0.0",
+  "private": true,
+  "description": "Standalone Super Admin Device Fleet Console for Musify (Vercel ready)",
+  "scripts": {
+    "dev": "node dev-server.mjs",
+    "start": "node dev-server.mjs"
+  },
+  "engines": {
+    "node": ">=18"
+  }
+}
