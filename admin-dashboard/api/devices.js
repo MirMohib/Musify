@@ -1,12 +1,23 @@
 const {
-  SUPER_ADMIN_USERNAME,
-  SUPER_ADMIN_PASSWORD,
   isAuthenticatedRequest,
   checkSameOriginRequest,
   sendJson,
   readJsonBody,
-  callSupabaseRpc,
+  callAdminSupabaseRpc,
 } = require('./_auth');
+
+function normalizeOsName(osName, platform) {
+  const raw = String(osName || '').trim();
+  const plat = String(platform || '').toLowerCase();
+  if (!raw || raw.includes('/')) {
+    if (plat === 'android') return 'Android';
+    if (plat === 'ios') return 'iOS';
+    if (plat === 'windows') return 'Windows';
+    if (plat === 'macos') return 'macOS';
+    if (plat === 'linux') return 'Linux';
+  }
+  return raw;
+}
 
 module.exports = async function handler(req, res) {
   if (!checkSameOriginRequest(req, res)) return;
@@ -18,14 +29,12 @@ module.exports = async function handler(req, res) {
 
   if (req.method === 'GET') {
     try {
-      const rows = await callSupabaseRpc('admin_list_musify_devices', {
-        p_username: SUPER_ADMIN_USERNAME,
-        p_password: SUPER_ADMIN_PASSWORD,
-      });
+      const rows = await callAdminSupabaseRpc('admin_list_musify_devices');
 
       const cleanRows = (Array.isArray(rows) ? rows : []).map((row) => ({
         ...row,
         display_id: String(row.device_id || '').replace(/^msfy_/, ''),
+        os_name: normalizeOsName(row.os_name, row.platform),
         device_name: String(row.device_name || '')
           .replace(/\bmusify\s*/gi, '')
           .trim(),
@@ -73,9 +82,7 @@ module.exports = async function handler(req, res) {
         return;
       }
 
-      const deleted = await callSupabaseRpc('admin_remove_musify_device', {
-        p_username: SUPER_ADMIN_USERNAME,
-        p_password: SUPER_ADMIN_PASSWORD,
+      const deleted = await callAdminSupabaseRpc('admin_remove_musify_device', {
         p_device_id: deviceId,
       });
 

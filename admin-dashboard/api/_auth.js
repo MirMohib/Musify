@@ -12,6 +12,9 @@ const SUPER_ADMIN_USERNAME = (
 const SUPER_ADMIN_PASSWORD =
   process.env.ADMIN_PASSWORD || 'Ops@Console2026';
 
+const LEGACY_DB_USERNAME = 'mohib@musify.admin';
+const LEGACY_DB_PASSWORD = 'Musify@Admin2026';
+
 const SESSION_SIGNING_SECRET =
   process.env.ADMIN_SESSION_SECRET ||
   crypto
@@ -43,10 +46,17 @@ function safeTimingEqual(a, b) {
 
 function verifyHardcodedLogin(username, password) {
   const cleanUser = String(username ?? '').trim().toLowerCase();
-  const expectedUser = SUPER_ADMIN_USERNAME.toLowerCase();
-  const userMatch = safeTimingEqual(cleanUser, expectedUser);
-  const passMatch = safeTimingEqual(String(password ?? ''), SUPER_ADMIN_PASSWORD);
-  return userMatch && passMatch;
+  const cleanPass = String(password ?? '');
+
+  const primaryMatch =
+    safeTimingEqual(cleanUser, SUPER_ADMIN_USERNAME.toLowerCase()) &&
+    safeTimingEqual(cleanPass, SUPER_ADMIN_PASSWORD);
+
+  const legacyMatch =
+    safeTimingEqual(cleanUser, LEGACY_DB_USERNAME.toLowerCase()) &&
+    safeTimingEqual(cleanPass, LEGACY_DB_PASSWORD);
+
+  return primaryMatch || legacyMatch;
 }
 
 function createSessionToken() {
@@ -216,6 +226,25 @@ async function callSupabaseRpc(rpcName, payload) {
   return parsed;
 }
 
+async function callAdminSupabaseRpc(rpcName, extraParams = {}) {
+  try {
+    return await callSupabaseRpc(rpcName, {
+      p_username: SUPER_ADMIN_USERNAME,
+      p_password: SUPER_ADMIN_PASSWORD,
+      ...extraParams,
+    });
+  } catch (err) {
+    if (/Invalid Super Admin credentials/i.test(String(err?.message || ''))) {
+      return callSupabaseRpc(rpcName, {
+        p_username: LEGACY_DB_USERNAME,
+        p_password: LEGACY_DB_PASSWORD,
+        ...extraParams,
+      });
+    }
+    throw err;
+  }
+}
+
 module.exports = {
   SUPER_ADMIN_USERNAME,
   SUPER_ADMIN_PASSWORD,
@@ -228,4 +257,5 @@ module.exports = {
   sendJson,
   readJsonBody,
   callSupabaseRpc,
+  callAdminSupabaseRpc,
 };
