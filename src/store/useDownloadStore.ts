@@ -9,6 +9,7 @@ import {
 } from '@/services/downloads/downloadManager';
 import { getDownloadsDb, upsertDownloadDb } from '@/services/storage/database';
 import { useLibraryStore } from '@/store/useLibraryStore';
+import { areDownloadsEnabledRemotely } from '@/store/useRemoteConfigStore';
 import { useSettingsStore } from '@/store/useSettingsStore';
 import type { DownloadRecord, Track } from '@/types/music';
 
@@ -117,6 +118,11 @@ export const useDownloadStore = create<DownloadState>((set, get) => {
       const existing = get().downloads[track.id];
       if (existing?.status === 'completed' || existing?.status === 'downloading') {
         return Promise.resolve();
+      }
+      if (!areDownloadsEnabledRemotely()) {
+        return Promise.reject(
+          new Error('Downloads are temporarily turned off. You can still stream this track.')
+        );
       }
 
       const now = Date.now();

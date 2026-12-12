@@ -1,4 +1,5 @@
 import type { MusicSourceProvider } from '@/services/sources/types';
+import { getRemoteConfig } from '@/store/useRemoteConfigStore';
 import { useSettingsStore } from '@/store/useSettingsStore';
 import type { AudioQuality, Track } from '@/types/music';
 import { sanitizeCustomApiBaseUrl, sanitizeHttpUrl } from '@/utils/security';
@@ -34,6 +35,14 @@ export interface CustomTrackDto {
 
 function normalizeBaseUrl(raw?: string): string {
   return sanitizeCustomApiBaseUrl(raw ?? '') || '';
+}
+
+/**
+ * The user's own server (Settings) wins; otherwise the default music API set from the
+ * admin dashboard (remote config) is used, so users don't have to configure anything.
+ */
+export function getEffectiveCustomApiUrl(userUrl?: string): string {
+  return normalizeBaseUrl(userUrl) || normalizeBaseUrl(getRemoteConfig().musicApiUrl);
 }
 
 function resolveCustomHttpUrl(rawUrl?: string, cleanBase?: string): string | undefined {
@@ -108,12 +117,12 @@ export const customApiSourceProvider: MusicSourceProvider = {
   supportsDownload: true,
 
   isConfigured() {
-    return normalizeBaseUrl(useSettingsStore.getState().settings.customApiUrl).length > 0;
+    return getEffectiveCustomApiUrl(useSettingsStore.getState().settings.customApiUrl).length > 0;
   },
 
   async search(query: string, limit = 15): Promise<Track[]> {
     const settings = useSettingsStore.getState().settings;
-    const baseUrl = normalizeBaseUrl(settings.customApiUrl);
+    const baseUrl = getEffectiveCustomApiUrl(settings.customApiUrl);
     const q = query.trim();
     if (!baseUrl || !q) return [];
 
@@ -130,7 +139,7 @@ export const customApiSourceProvider: MusicSourceProvider = {
 
   async getTrending(limit = 12): Promise<Track[]> {
     const settings = useSettingsStore.getState().settings;
-    const baseUrl = normalizeBaseUrl(settings.customApiUrl);
+    const baseUrl = getEffectiveCustomApiUrl(settings.customApiUrl);
     if (!baseUrl) return [];
 
     try {
@@ -147,7 +156,7 @@ export const customApiSourceProvider: MusicSourceProvider = {
 
   async getTrack(sourceTrackId: string): Promise<Track | null> {
     const settings = useSettingsStore.getState().settings;
-    const baseUrl = normalizeBaseUrl(settings.customApiUrl);
+    const baseUrl = getEffectiveCustomApiUrl(settings.customApiUrl);
     if (!baseUrl) return null;
 
     const res = await fetchWithTimeout(`${baseUrl}/tracks/${encodeURIComponent(sourceTrackId)}`);
@@ -159,7 +168,7 @@ export const customApiSourceProvider: MusicSourceProvider = {
   },
 
   async getStreamUrl(track: Track, quality?: AudioQuality): Promise<string | null> {
-    const baseUrl = normalizeBaseUrl(useSettingsStore.getState().settings.customApiUrl);
+    const baseUrl = getEffectiveCustomApiUrl(useSettingsStore.getState().settings.customApiUrl);
     const rawUrl =
       resolveCustomHttpUrl(track.streamUrl, baseUrl) ||
       (baseUrl ? sanitizeHttpUrl(`${baseUrl}/stream/${encodeURIComponent(track.sourceTrackId)}`) : undefined) ||

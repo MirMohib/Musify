@@ -4,6 +4,7 @@
  * Resolves playable URIs with offline-first priority (downloaded file -> local URI -> stream URL).
  */
 
+import { logHealth } from '@/services/analytics/eventLogger';
 import { archiveSourceProvider } from '@/services/sources/archiveSource';
 import { audiusSourceProvider } from '@/services/sources/audiusSource';
 import { customApiSourceProvider } from '@/services/sources/customApiSource';
@@ -13,6 +14,10 @@ import { localSourceProvider } from '@/services/sources/localSource';
 import type { MusicSourceProvider } from '@/services/sources/types';
 import { upsertTracks } from '@/services/storage/database';
 import { checkLocalFileExists } from '@/services/storage/localFileUtils';
+import {
+  areDownloadsEnabledRemotely,
+  isSourceEnabledRemotely,
+} from '@/store/useRemoteConfigStore';
 import type { AppSettings, DownloadRecord, MusicSourceId, Track } from '@/types/music';
 import { sanitizeHttpUrl, sanitizeMediaUri } from '@/utils/security';
 
@@ -97,6 +102,7 @@ export async function resolvePlayableUri(
 
 export function isTrackDownloadable(track: Track): boolean {
   if (track.sourceId === 'local' || track.sourceId === 'seeded') return false;
+  if (!areDownloadsEnabledRemotely()) return false;
   const provider = getProvider(track.sourceId);
   return provider ? provider.isDownloadable(track) : false;
 }
@@ -208,6 +214,7 @@ export async function searchAllSources(
     : getAllProviders().filter((p) => {
         if (excluded?.has(p.id)) return false;
         if (sourceFilter && sourceFilter !== 'all' && p.id !== sourceFilter) return false;
+        if (!isSourceEnabledRemotely(p.id)) return false;
         return p.isConfigured();
       });
 
@@ -215,8 +222,11 @@ export async function searchAllSources(
   const results = await Promise.all(
     activeProviders.map(async (provider) => {
       try {
-        return await provider.search(q, 12);
+        const found = await provider.search(q, 12);
+        logHealth(provider.id, 'search_ok');
+        return found;
       } catch (err) {
+        logHealth(provider.id, 'search_fail');
         errors.push({
           sourceId: provider.id,
           message: err instanceof Error ? err.message : `${provider.label} search failed`,
@@ -269,19 +279,23 @@ export async function fetchDiscoveryFeed(
     customTracks,
     genreMatches,
   ] = await Promise.all([
-    audiusSourceProvider.getTrending
+    isSourceEnabledRemotely('audius') && audiusSourceProvider.getTrending
       ? audiusSourceProvider.getTrending(limitMain).catch(() => [])
       : Promise.resolve([]),
-    jamendoSourceProvider.isConfigured() && jamendoSourceProvider.getTrending
+    isSourceEnabledRemotely('jamendo') &&
+    jamendoSourceProvider.isConfigured() &&
+    jamendoSourceProvider.getTrending
       ? jamendoSourceProvider.getTrending(limitSecondary).catch(() => [])
       : Promise.resolve([]),
-    archiveSourceProvider.getTrending
+    isSourceEnabledRemotely('archive') && archiveSourceProvider.getTrending
       ? archiveSourceProvider.getTrending(limitSecondary).catch(() => [])
       : Promise.resolve([]),
-    hearthisSourceProvider.getTrending
+    isSourceEnabledRemotely('hearthis') && hearthisSourceProvider.getTrending
       ? hearthisSourceProvider.getTrending(limitSecondary).catch(() => [])
       : Promise.resolve([]),
-    customApiSourceProvider.isConfigured() && customApiSourceProvider.getTrending
+    isSourceEnabledRemotely('custom') &&
+    customApiSourceProvider.isConfigured() &&
+    customApiSourceProvider.getTrending
       ? customApiSourceProvider.getTrending(limitMain).catch(() => [])
       : Promise.resolve([]),
     primaryGenre

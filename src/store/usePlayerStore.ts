@@ -1,9 +1,10 @@
 import * as Device from 'expo-device';
 import { create } from 'zustand';
 
+import { logHealth, logPlay } from '@/services/analytics/eventLogger';
 import { audioService } from '@/services/audio/AudioService';
 import { pickAutoplayNextTrack } from '@/services/recommendations/listeningRecommendations';
-import { resolvePlayableUri } from '@/services/sources/sourceRegistry';
+import { OfflineModeError, resolvePlayableUri } from '@/services/sources/sourceRegistry';
 import { useDownloadStore } from '@/store/useDownloadStore';
 import { useLibraryStore } from '@/store/useLibraryStore';
 import { useSettingsStore } from '@/store/useSettingsStore';
@@ -192,6 +193,8 @@ export const usePlayerStore = create<PlayerState>((set, get) => ({
         await audioService.seekTo(activeSeek.targetMs);
       }
 
+      logPlay(track);
+      if (downloadRec?.status !== 'completed') logHealth(track.sourceId, 'stream_ok');
       useLibraryStore.getState().recordPlayed(track).catch(() => {});
       set({ isPlaying: true, isBuffering: false, loadedTrackId: track.id });
     } catch (err) {
@@ -212,6 +215,8 @@ export const usePlayerStore = create<PlayerState>((set, get) => ({
           if (freshUri && freshUri !== track.streamUrl) {
             await audioService.loadAndPlay(freshUri, track);
             if (requestSeq !== playRequestSeq) return;
+            logPlay(track);
+            logHealth(track.sourceId, 'stream_ok');
             useLibraryStore.getState().recordPlayed(track).catch(() => {});
             set({
               isPlaying: true,
@@ -227,6 +232,9 @@ export const usePlayerStore = create<PlayerState>((set, get) => ({
       }
 
       if (requestSeq !== playRequestSeq) return;
+      if (!(err instanceof OfflineModeError)) {
+        logHealth(track.sourceId, 'stream_fail');
+      }
       set({
         isPlaying: false,
         isBuffering: false,

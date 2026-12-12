@@ -3,6 +3,7 @@ import React from 'react';
 import { Pressable, StyleSheet, Text, View } from 'react-native';
 
 import { MusifyLogo } from '@/components/MusifyLogo';
+import { logError } from '@/services/analytics/eventLogger';
 import { FontFamily, Palette, Radii, Spacing } from '@/constants/theme';
 
 interface AppErrorBoundaryProps {
@@ -33,6 +34,10 @@ export class AppErrorBoundary extends React.Component<
       hasError: true,
       errorMessage: error instanceof Error ? error.message : 'An unexpected display error occurred.',
     };
+  }
+
+  componentDidCatch(error: unknown, info: React.ErrorInfo) {
+    logError(error, 'render', info?.componentStack ?? undefined);
   }
 
   handleRecover = () => {

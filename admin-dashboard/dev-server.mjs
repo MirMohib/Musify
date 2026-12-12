@@ -13,10 +13,25 @@ const require = createRequire(import.meta.url);
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const PUBLIC_DIR = path.join(__dirname, 'public');
 
+// Load admin-dashboard/.env.local (gitignored) for local development.
+const ENV_FILE = path.join(__dirname, '.env.local');
+if (fs.existsSync(ENV_FILE)) {
+  for (const line of fs.readFileSync(ENV_FILE, 'utf8').split(/\r?\n/)) {
+    const match = /^\s*([A-Z0-9_]+)\s*=\s*(.*)\s*$/.exec(line);
+    if (!match || process.env[match[1]] !== undefined) continue;
+    process.env[match[1]] = match[2].replace(/^(['"])(.*)\1$/, '$2');
+  }
+}
+
 const apiHandlers = {
   '/api/login': require('./api/login.js'),
   '/api/logout': require('./api/logout.js'),
   '/api/devices': require('./api/devices.js'),
+  '/api/config': require('./api/config.js'),
+  '/api/analytics': require('./api/analytics.js'),
+  '/api/insights': require('./api/insights.js'),
+  '/api/health': require('./api/health.js'),
+  '/api/errors': require('./api/errors.js'),
 };
 
 const MIME_TYPES = {

@@ -29,6 +29,7 @@ import { useAuthStore } from '@/store/useAuthStore';
 import { useDesktopUiStore } from '@/store/useDesktopUiStore';
 import { useDownloadStore } from '@/store/useDownloadStore';
 import { useLibraryStore } from '@/store/useLibraryStore';
+import { useRemoteConfigStore } from '@/store/useRemoteConfigStore';
 import { useAppTheme, useSettingsStore } from '@/store/useSettingsStore';
 import type { AudioQuality, ThemeMode } from '@/types/music';
 import { formatBytes } from '@/utils/format';
@@ -176,6 +177,7 @@ export default function SettingsScreen() {
   const { width: windowWidth, height: windowHeight } = useWindowDimensions();
 
   const settings = useSettingsStore((s) => s.settings);
+  const managedApiUrl = useRemoteConfigStore((s) => s.config.musicApiUrl);
   const profile = useSettingsStore((s) => s.profile);
   const updateSettings = useSettingsStore((s) => s.updateSettings);
   const resetToOnboarding = useSettingsStore((s) => s.resetToOnboarding);
@@ -726,7 +728,9 @@ export default function SettingsScreen() {
             key: 'custom-api',
             label: settings.customApiUrl
               ? `Custom Audio Server (${settings.customApiUrl})`
-              : 'Custom Audio Server — Connect a self-hosted music API',
+              : managedApiUrl
+                ? 'Music server — Musify server (tap Edit to use your own)'
+                : 'Custom Audio Server — Connect a self-hosted music API',
             kind: 'button',
             buttonLabel: 'Edit',
             onPress: openCustomServerModal,
@@ -1082,11 +1086,13 @@ export default function SettingsScreen() {
       items: [
         {
           icon: 'server-outline',
-          iconColor: settings.customApiUrl ? Palette.brandGreen : undefined,
+          iconColor: settings.customApiUrl || managedApiUrl ? Palette.brandGreen : undefined,
           label: 'Custom Audio Server',
           value: settings.customApiUrl
             ? `${settings.customApiUrl} · ${settings.customApiDownloadable ? 'Downloads on' : 'Stream only'}`
-            : 'Not configured (tap to set REST API URL)',
+            : managedApiUrl
+              ? 'Musify server (tap to use your own)'
+              : 'Not configured (tap to set REST API URL)',
           onPress: openCustomServerModal,
         },
         {

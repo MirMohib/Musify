@@ -1,7 +1,7 @@
 import { Ionicons } from '@expo/vector-icons';
 import { LinearGradient } from 'expo-linear-gradient';
 import { useRouter } from 'expo-router';
-import React, { useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import {
   ActivityIndicator,
   Pressable,
@@ -24,10 +24,11 @@ import {
   buildFollowedArtistsFeed,
   isMeaningfulArtistName,
 } from '@/services/recommendations/listeningRecommendations';
-import { filterVisibleTracks } from '@/services/sources/sourceRegistry';
+import { filterVisibleTracks, searchAllSources } from '@/services/sources/sourceRegistry';
 import { useDownloadStore } from '@/store/useDownloadStore';
 import { useLibraryStore } from '@/store/useLibraryStore';
 import { usePlayerStore } from '@/store/usePlayerStore';
+import { useRemoteConfigStore } from '@/store/useRemoteConfigStore';
 import { useAppTheme, useSettingsStore } from '@/store/useSettingsStore';
 import type { Track } from '@/types/music';
 import { buildDynamicPlayerGradient } from '@/utils/colorUtils';
@@ -93,6 +94,24 @@ export default function HomeScreen() {
     offlineOnly ? 'offline' : 'all'
   );
   const [hoveredTileColor, setHoveredTileColor] = useState<string | null>(null);
+
+  // "Featured" shelf curated from the admin dashboard (remote config).
+  const featured = useRemoteConfigStore((s) => s.config.featured);
+  const [featuredTracks, setFeaturedTracks] = useState<Track[]>([]);
+  useEffect(() => {
+    if (!featured.enabled || offlineOnly) return;
+    let cancelled = false;
+    searchAllSources(featured.query, false, featured.source, { explicitContent, hiddenTrackIds })
+      .then((out) => {
+        if (!cancelled) setFeaturedTracks(out.tracks.slice(0, 12));
+      })
+      .catch(() => {
+        if (!cancelled) setFeaturedTracks([]);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [featured.enabled, featured.query, featured.source, offlineOnly, explicitContent, hiddenTrackIds]);
 
   const recentTracks = useMemo(
     () =>
@@ -743,6 +762,12 @@ export default function HomeScreen() {
       {!offlineOnly && showMusic && isLoadingFeed && discoveryFeed.allTracks.length === 0 && (
         <HomeFeedSkeleton />
       )}
+
+      {/* Featured (curated from the admin dashboard) */}
+      {showMusic &&
+        !offlineOnly &&
+        featured.enabled &&
+        renderCardShelf(featured.title, featuredTracks, featured.title, { eyebrow: 'Featured' })}
 
       {/* Made For <Name> / Picked For You */}
       {showMusic &&

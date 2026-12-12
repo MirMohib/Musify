@@ -89,19 +89,27 @@ describe('deviceTelemetryService & Super Admin auth helpers', () => {
     expect(mockFetch).toHaveBeenCalledTimes(1);
   });
 
-  it('verifies hardcoded Super Admin login and signed session tokens securely', () => {
-    expect(
-      adminAuth.verifyHardcodedLogin('admin@console.dev', 'Ops@Console2026')
-    ).toBe(true);
-    expect(
-      adminAuth.verifyHardcodedLogin('ADMIN@CONSOLE.DEV', 'Ops@Console2026')
-    ).toBe(true);
-    expect(
-      adminAuth.verifyHardcodedLogin('attacker@example.com', 'Ops@Console2026')
-    ).toBe(false);
-    expect(
-      adminAuth.verifyHardcodedLogin('admin@console.dev', 'wrong-password')
-    ).toBe(false);
+  it('verifies env-configured admin login and signed session tokens securely', () => {
+    const prevUser = process.env.ADMIN_USERNAME;
+    const prevPass = process.env.ADMIN_PASSWORD;
+
+    // No credentials configured -> nobody can sign in (no hardcoded fallback).
+    delete process.env.ADMIN_USERNAME;
+    delete process.env.ADMIN_PASSWORD;
+    expect(adminAuth.isAdminLoginConfigured()).toBe(false);
+    expect(adminAuth.verifyAdminLogin('admin@console.dev', 'Ops@Console2026')).toBe(false);
+
+    // Too-short password is rejected as "not configured".
+    process.env.ADMIN_USERNAME = 'owner@example.com';
+    process.env.ADMIN_PASSWORD = 'short';
+    expect(adminAuth.isAdminLoginConfigured()).toBe(false);
+
+    process.env.ADMIN_PASSWORD = 'a-very-long-test-password';
+    expect(adminAuth.isAdminLoginConfigured()).toBe(true);
+    expect(adminAuth.verifyAdminLogin('owner@example.com', 'a-very-long-test-password')).toBe(true);
+    expect(adminAuth.verifyAdminLogin('OWNER@EXAMPLE.COM', 'a-very-long-test-password')).toBe(true);
+    expect(adminAuth.verifyAdminLogin('attacker@example.com', 'a-very-long-test-password')).toBe(false);
+    expect(adminAuth.verifyAdminLogin('owner@example.com', 'wrong-password-123')).toBe(false);
 
     const token = adminAuth.createSessionToken();
     const authedReq = {
@@ -117,5 +125,14 @@ describe('deviceTelemetryService & Super Admin auth helpers', () => {
 
     expect(adminAuth.isAuthenticatedRequest(authedReq)).toBe(true);
     expect(adminAuth.isAuthenticatedRequest(tamperedReq)).toBe(false);
+
+    // Changing the password invalidates existing sessions.
+    process.env.ADMIN_PASSWORD = 'another-long-test-password';
+    expect(adminAuth.isAuthenticatedRequest(authedReq)).toBe(false);
+
+    if (prevUser === undefined) delete process.env.ADMIN_USERNAME;
+    else process.env.ADMIN_USERNAME = prevUser;
+    if (prevPass === undefined) delete process.env.ADMIN_PASSWORD;
+    else process.env.ADMIN_PASSWORD = prevPass;
   });
 });

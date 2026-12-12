@@ -24,6 +24,7 @@ import { BROWSE_GENRES, type BrowseGenre } from '@/data/seedCatalog';
 import { FontFamily, Palette, Radii, Spacing } from '@/constants/theme';
 import { useIsDesktop } from '@/hooks/useIsDesktop';
 import { findArtistSearchMatches } from '@/services/recommendations/listeningRecommendations';
+import { logSearch } from '@/services/analytics/eventLogger';
 import { customApiSourceProvider } from '@/services/sources/customApiSource';
 import { isTrackDownloadable, searchAllSources } from '@/services/sources/sourceRegistry';
 import { useDesktopUiStore } from '@/store/useDesktopUiStore';
@@ -170,6 +171,9 @@ export default function SearchScreen() {
         if (!cancelled) {
           registerTracks(out.tracks);
           setResults(out.tracks);
+          if (!offlineOnly && sourceFilter === 'all') {
+            logSearch(trimmed, out.tracks.length);
+          }
           setSourceErrors(out.errors.map((e) => `${e.sourceId}: ${e.message}`));
         }
       } finally {

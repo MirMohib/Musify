@@ -75,34 +75,8 @@ create index if not exists idx_musify_devices_platform
   on public.musify_devices (platform);
 
 -- Strict RLS: NO direct SELECT / INSERT / UPDATE / DELETE policies for anon or authenticated!
--- All access goes strictly through SECURITY DEFINER RPCs below.
+-- App writes go through the SECURITY DEFINER heartbeat RPC; admin reads use the service role key.
 alter table public.musify_devices enable row level security;
-
--- Super Admin credential vault (bcrypt-hashed, inaccessible via PostgREST)
-create table if not exists public.musify_admin_config (
-  id smallint primary key default 1 check (id = 1),
-  username text not null,
-  password_hash text not null,
-  updated_at timestamptz not null default now()
-);
-
-alter table public.musify_admin_config enable row level security;
-
--- Default Operator login (Change anytime by re-running with your preferred email & password):
--- Identifier: admin@console.dev
--- Passkey:    Ops@Console2026
-insert into public.musify_admin_config (id, username, password_hash, updated_at)
-values (
-  1,
-  'admin@console.dev',
-  extensions.crypt('Ops@Console2026', extensions.gen_salt('bf')),
-  now()
-)
-on conflict (id) do update set
-  username = excluded.username,
-  password_hash = excluded.password_hash,
-  updated_at = now();
-
 
 -- ----------------------------------------------------------------------------
 -- RPC 1: Write-only Device Heartbeat (Called by Musify App via Direct OTA)
@@ -210,78 +184,7 @@ grant execute on function public.report_musify_device_heartbeat(
 
 
 -- ----------------------------------------------------------------------------
--- RPC 2: Super Admin Fleet Query (Protected by bcrypt credential verification)
+-- Admin access, remote config, analytics, insights and crash reports:
+-- run supabase/dashboard_features.sql after this file.
+-- (Old password-based admin RPCs were removed for security.)
 -- ----------------------------------------------------------------------------
-create or replace function public.admin_list_musify_devices(
-  p_username text,
-  p_password text
-)
-returns setof public.musify_devices
-language plpgsql
-security definer
-set search_path = public, extensions
-as $$
-declare
-  v_authorized boolean := false;
-begin
-  select exists (
-    select 1
-    from public.musify_admin_config
-    where lower(username) = lower(trim(coalesce(p_username, '')))
-      and password_hash = extensions.crypt(coalesce(p_password, ''), password_hash)
-  ) into v_authorized;
-
-  if not v_authorized then
-    raise exception 'Invalid Super Admin credentials' using errcode = '42501';
-  end if;
-
-  return query
-    select *
-    from public.musify_devices
-    order by last_seen_at desc
-    limit 1000;
-end;
-$$;
-
-revoke all on function public.admin_list_musify_devices(text, text) from public;
-grant execute on function public.admin_list_musify_devices(text, text) to anon, authenticated;
-
-
--- ----------------------------------------------------------------------------
--- RPC 3: Super Admin Remove Device Entry
--- ----------------------------------------------------------------------------
-create or replace function public.admin_remove_musify_device(
-  p_username text,
-  p_password text,
-  p_device_id text
-)
-returns boolean
-language plpgsql
-security definer
-set search_path = public, extensions
-as $$
-declare
-  v_authorized boolean := false;
-  v_deleted integer := 0;
-begin
-  select exists (
-    select 1
-    from public.musify_admin_config
-    where lower(username) = lower(trim(coalesce(p_username, '')))
-      and password_hash = extensions.crypt(coalesce(p_password, ''), password_hash)
-  ) into v_authorized;
-
-  if not v_authorized then
-    raise exception 'Invalid Super Admin credentials' using errcode = '42501';
-  end if;
-
-  delete from public.musify_devices
-  where device_id = trim(coalesce(p_device_id, ''));
-
-  get diagnostics v_deleted = row_count;
-  return v_deleted > 0;
-end;
-$$;
-
-revoke all on function public.admin_remove_musify_device(text, text, text) from public;
-grant execute on function public.admin_remove_musify_device(text, text, text) to anon, authenticated;

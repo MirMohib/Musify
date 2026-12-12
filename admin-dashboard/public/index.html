@@ -72,6 +72,11 @@
             </div>
           </div>
 
+          <p id="login-setup-hint" class="field-hint" hidden>
+            Login isn’t set up yet. Add ADMIN_USERNAME and ADMIN_PASSWORD (12+ characters) to the
+            dashboard’s environment variables, then redeploy.
+          </p>
+
           <button type="submit" id="login-submit-btn" class="primary-btn">
             Sign In
           </button>
@@ -87,7 +92,7 @@
             <span class="mark-inner"></span>
           </div>
           <div class="topbar-titles">
-            <h1 class="topbar-title">Endpoints</h1>
+            <h1 class="topbar-title">Musify Console</h1>
             <span class="divider-dot" aria-hidden="true">/</span>
             <span id="last-updated-text" class="topbar-meta">Syncing…</span>
           </div>
@@ -99,10 +104,18 @@
             <span>Auto 15s</span>
           </label>
           <button type="button" id="refresh-btn" class="secondary-btn">Refresh</button>
-          <button type="button" id="export-csv-btn" class="secondary-btn">Export</button>
+          <button type="button" id="export-csv-btn" class="secondary-btn" data-devices-only>Export</button>
           <button type="button" id="logout-btn" class="secondary-btn">Sign out</button>
         </div>
       </header>
+
+      <nav class="panel-nav" aria-label="Console sections">
+        <button type="button" class="nav-tab active" data-panel="devices" aria-current="page">Devices</button>
+        <button type="button" class="nav-tab" data-panel="analytics">Analytics</button>
+        <button type="button" class="nav-tab" data-panel="insights">Insights</button>
+        <button type="button" class="nav-tab" data-panel="health">Health</button>
+        <button type="button" class="nav-tab" data-panel="control">Control</button>
+      </nav>
 
       <main class="dashboard-main">
         <section id="schema-warning" class="alert-box alert-warning" role="status" hidden>
@@ -114,6 +127,7 @@
 
         <section id="dashboard-error" class="alert-box alert-error" role="alert" hidden></section>
 
+        <section id="panel-devices" class="panel" aria-label="Devices">
         <!-- Clean Minimal Metrics Strip -->
         <section class="kpi-grid" aria-label="Summary metrics">
           <article class="kpi-card">
@@ -202,6 +216,210 @@
             <p class="empty-subtitle">Connected client endpoints will appear here automatically.</p>
           </div>
         </section>
+        </section>
+
+        <!-- ============================ ANALYTICS ============================ -->
+        <section id="panel-analytics" class="panel" aria-labelledby="analytics-heading" hidden>
+          <div class="panel-head">
+            <div>
+              <h2 id="analytics-heading" class="panel-title">Analytics</h2>
+              <p class="panel-sub">Active devices, installs, retention and OTA update reach.</p>
+            </div>
+            <div class="range-chips" role="group" aria-label="Time range" data-range-for="analytics">
+              <button type="button" class="tab-chip" data-days="14">14d</button>
+              <button type="button" class="tab-chip active" data-days="30">30d</button>
+              <button type="button" class="tab-chip" data-days="90">90d</button>
+            </div>
+          </div>
+          <div class="panel-status alert-box alert-warning" hidden></div>
+
+          <div class="kpi-grid kpi-grid-5">
+            <article class="kpi-card"><span class="kpi-label">Active today</span><strong class="kpi-value" data-kpi="dau">—</strong><span class="kpi-sub">devices (UTC day)</span></article>
+            <article class="kpi-card"><span class="kpi-label">Weekly active</span><strong class="kpi-value" data-kpi="wau">—</strong><span class="kpi-sub">last 7 days</span></article>
+            <article class="kpi-card"><span class="kpi-label">Monthly active</span><strong class="kpi-value" data-kpi="mau">—</strong><span class="kpi-sub">last 30 days</span></article>
+            <article class="kpi-card"><span class="kpi-label">Came back next day</span><strong class="kpi-value" data-kpi="d1">—</strong><span class="kpi-sub" data-kpi="cohort">—</span></article>
+            <article class="kpi-card"><span class="kpi-label">Still using after 7 days</span><strong class="kpi-value" data-kpi="d7">—</strong><span class="kpi-sub">same group</span></article>
+          </div>
+
+          <div class="chart-grid">
+            <article class="chart-card">
+              <h3 class="chart-title">Daily active devices</h3>
+              <div class="chart-box" id="chart-active"></div>
+            </article>
+            <article class="chart-card">
+              <h3 class="chart-title">New installs per day</h3>
+              <div class="chart-box" id="chart-installs"></div>
+            </article>
+            <article class="chart-card">
+              <h3 class="chart-title">Platforms <span class="chart-note">active in last 30 days</span></h3>
+              <div class="bar-list" id="list-platforms"></div>
+            </article>
+            <article class="chart-card">
+              <h3 class="chart-title">OTA update reach <span class="chart-note">devices active in last 7 days</span></h3>
+              <div class="bar-list" id="list-ota"></div>
+            </article>
+          </div>
+        </section>
+
+        <!-- ============================ INSIGHTS ============================ -->
+        <section id="panel-insights" class="panel" aria-labelledby="insights-heading" hidden>
+          <div class="panel-head">
+            <div>
+              <h2 id="insights-heading" class="panel-title">Content insights</h2>
+              <p class="panel-sub">Totals across all users. No individual listening history is stored.</p>
+            </div>
+            <div class="range-chips" role="group" aria-label="Time range" data-range-for="insights">
+              <button type="button" class="tab-chip" data-days="1">Today</button>
+              <button type="button" class="tab-chip active" data-days="7">7d</button>
+              <button type="button" class="tab-chip" data-days="30">30d</button>
+            </div>
+          </div>
+          <div class="panel-status alert-box alert-warning" hidden></div>
+
+          <div class="kpi-grid kpi-grid-3">
+            <article class="kpi-card"><span class="kpi-label">Plays</span><strong class="kpi-value" data-kpi="plays">—</strong><span class="kpi-sub">online sources only</span></article>
+            <article class="kpi-card"><span class="kpi-label">Searches</span><strong class="kpi-value" data-kpi="searches">—</strong><span class="kpi-sub">final search terms</span></article>
+            <article class="kpi-card"><span class="kpi-label">Searches with no results</span><strong class="kpi-value" data-kpi="missing">—</strong><span class="kpi-sub">songs to add to your API</span></article>
+          </div>
+
+          <div class="chart-grid">
+            <article class="chart-card chart-card-wide">
+              <h3 class="chart-title">Top songs</h3>
+              <div class="rank-table" id="table-tracks"></div>
+            </article>
+            <article class="chart-card">
+              <h3 class="chart-title">Top artists</h3>
+              <div class="rank-table" id="table-artists"></div>
+            </article>
+            <article class="chart-card">
+              <h3 class="chart-title">Top searches</h3>
+              <div class="rank-table" id="table-searches"></div>
+            </article>
+            <article class="chart-card chart-card-wide">
+              <h3 class="chart-title">Searched but not found <span class="chart-note">add these to your music API</span></h3>
+              <div class="rank-table" id="table-missing"></div>
+            </article>
+          </div>
+        </section>
+
+        <!-- ============================ HEALTH ============================ -->
+        <section id="panel-health" class="panel" aria-labelledby="health-heading" hidden>
+          <div class="panel-head">
+            <div>
+              <h2 id="health-heading" class="panel-title">API &amp; app health</h2>
+              <p class="panel-sub">Live check of your music API, playback success by source, and crash reports.</p>
+            </div>
+            <div class="range-chips" role="group" aria-label="Time range" data-range-for="health">
+              <button type="button" class="tab-chip" data-days="1">Today</button>
+              <button type="button" class="tab-chip active" data-days="7">7d</button>
+              <button type="button" class="tab-chip" data-days="30">30d</button>
+            </div>
+          </div>
+          <div class="panel-status alert-box alert-warning" hidden></div>
+
+          <article class="chart-card">
+            <div class="card-head-row">
+              <h3 class="chart-title">Music API live check</h3>
+              <button type="button" id="run-probe-btn" class="secondary-btn">Run check</button>
+            </div>
+            <div id="probe-result" class="probe-result"><p class="muted">Press “Run check” to test trending, search and streaming.</p></div>
+          </article>
+
+          <article class="chart-card">
+            <h3 class="chart-title">Playback &amp; search by source</h3>
+            <div class="rank-table" id="table-sources"></div>
+          </article>
+
+          <article class="chart-card">
+            <div class="card-head-row">
+              <h3 class="chart-title">Crash reports <span class="chart-note" id="errors-note"></span></h3>
+              <button type="button" id="clear-resolved-btn" class="secondary-btn">Delete resolved</button>
+            </div>
+            <div id="errors-list" class="errors-list"></div>
+          </article>
+        </section>
+
+        <!-- ============================ CONTROL ============================ -->
+        <section id="panel-control" class="panel" aria-labelledby="control-heading" hidden>
+          <div class="panel-head">
+            <div>
+              <h2 id="control-heading" class="panel-title">App control</h2>
+              <p class="panel-sub">Changes reach apps on next launch, or within about 5 minutes when they return to the foreground. No app update needed.</p>
+            </div>
+            <span id="config-updated" class="topbar-meta"></span>
+          </div>
+          <div class="panel-status alert-box alert-warning" hidden></div>
+          <div id="config-error" class="alert-box alert-error" role="alert" hidden></div>
+          <div id="config-saved" class="alert-box alert-success" role="status" hidden></div>
+
+          <form id="config-form" class="config-form" novalidate>
+            <fieldset class="config-card">
+              <legend class="config-legend">Announcement banner</legend>
+              <label class="switch-row"><input type="checkbox" name="announcementEnabled" /> <span>Show to all users</span></label>
+              <div class="field-grid">
+                <div class="field-group"><label for="cfg-ann-title">Title</label><input id="cfg-ann-title" name="announcementTitle" maxlength="80" placeholder="New songs added" /></div>
+                <div class="field-group"><label for="cfg-ann-level">Style</label>
+                  <select id="cfg-ann-level" name="announcementLevel"><option value="info">Info</option><option value="success">Good news</option><option value="warning">Warning</option></select></div>
+              </div>
+              <div class="field-group"><label for="cfg-ann-message">Message</label><textarea id="cfg-ann-message" name="announcementMessage" maxlength="400" rows="3" placeholder="Check out the new Qawwali collection on Home."></textarea></div>
+              <div class="field-grid">
+                <div class="field-group"><label for="cfg-ann-link">Link (optional, https)</label><input id="cfg-ann-link" name="announcementLinkUrl" type="url" placeholder="https://…" /></div>
+                <div class="field-group"><label for="cfg-ann-link-label">Link button text</label><input id="cfg-ann-link-label" name="announcementLinkLabel" maxlength="24" placeholder="Open" /></div>
+              </div>
+              <p class="field-hint">Users can close the banner. Changing the title or message shows it again to everyone.</p>
+            </fieldset>
+
+            <fieldset class="config-card">
+              <legend class="config-legend">Maintenance mode</legend>
+              <label class="switch-row"><input type="checkbox" name="maintenanceEnabled" /> <span>Show a maintenance notice (can’t be closed)</span></label>
+              <div class="field-group"><label for="cfg-maint-message">Message</label><textarea id="cfg-maint-message" name="maintenanceMessage" maxlength="300" rows="2" placeholder="Our music server is being upgraded. Downloaded songs still work."></textarea></div>
+            </fieldset>
+
+            <fieldset class="config-card">
+              <legend class="config-legend">Music server</legend>
+              <div class="field-group"><label for="cfg-api-url">Default music API URL (https)</label>
+                <div class="input-with-btn"><input id="cfg-api-url" name="musicApiUrl" type="url" placeholder="https://your-api.example.com" /><button type="button" id="test-api-btn" class="secondary-btn">Test</button></div>
+              </div>
+              <div id="test-api-result" class="probe-result compact"></div>
+              <p class="field-hint">Used by everyone who hasn’t set their own server in the app’s Settings. Leave empty to turn the built-in server off.</p>
+            </fieldset>
+
+            <fieldset class="config-card">
+              <legend class="config-legend">Sources &amp; downloads</legend>
+              <div class="switch-grid">
+                <label class="switch-row"><input type="checkbox" name="source-custom" /> <span>Musify API</span></label>
+                <label class="switch-row"><input type="checkbox" name="source-audius" /> <span>Audius</span></label>
+                <label class="switch-row"><input type="checkbox" name="source-hearthis" /> <span>HearThis</span></label>
+                <label class="switch-row"><input type="checkbox" name="source-archive" /> <span>Internet Archive</span></label>
+                <label class="switch-row"><input type="checkbox" name="source-jamendo" /> <span>Jamendo</span></label>
+                <label class="switch-row"><input type="checkbox" name="downloadsEnabled" /> <span>Allow new downloads</span></label>
+              </div>
+              <p class="field-hint">Turned-off sources disappear from Home and Search. Songs already downloaded keep playing.</p>
+            </fieldset>
+
+            <fieldset class="config-card">
+              <legend class="config-legend">Featured shelf on Home</legend>
+              <label class="switch-row"><input type="checkbox" name="featuredEnabled" /> <span>Show a “Featured” shelf at the top of Home</span></label>
+              <div class="field-grid field-grid-3">
+                <div class="field-group"><label for="cfg-feat-title">Shelf title</label><input id="cfg-feat-title" name="featuredTitle" maxlength="60" placeholder="Qawwali Night" /></div>
+                <div class="field-group"><label for="cfg-feat-query">Search for</label><input id="cfg-feat-query" name="featuredQuery" maxlength="100" placeholder="nusrat fateh ali khan" /></div>
+                <div class="field-group"><label for="cfg-feat-source">From</label>
+                  <select id="cfg-feat-source" name="featuredSource"><option value="all">All sources</option><option value="custom">Musify API</option><option value="audius">Audius</option><option value="hearthis">HearThis</option><option value="archive">Internet Archive</option><option value="jamendo">Jamendo</option></select></div>
+              </div>
+            </fieldset>
+
+            <fieldset class="config-card">
+              <legend class="config-legend">Updates</legend>
+              <label class="switch-row"><input type="checkbox" name="forceUpdate" /> <span>Force update: install new OTA updates automatically (the app restarts)</span></label>
+              <p class="field-hint">Use for important fixes. Turn it off again afterwards so users aren’t interrupted by every future update.</p>
+            </fieldset>
+
+            <div class="form-actions">
+              <button type="button" id="reset-config-btn" class="secondary-btn">Discard changes</button>
+              <button type="submit" id="save-config-btn" class="primary-btn primary-btn-inline">Save &amp; publish</button>
+            </div>
+          </form>
+        </section>
       </main>
     </div>
 
@@ -217,6 +435,9 @@
       </div>
     </dialog>
 
+    <div id="chart-tooltip" class="chart-tooltip" role="status" aria-live="polite" hidden></div>
+
     <script src="/app.js" defer></script>
+    <script src="/panels.js" defer></script>
   </body>
 </html>

@@ -600,6 +600,8 @@
         await fetchFleetDevices();
         return;
       }
+      const setupHint = document.getElementById('login-setup-hint');
+      if (setupHint) setupHint.hidden = data.configured !== false;
     } catch {
       // Fall back to login view
     }

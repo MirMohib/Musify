@@ -8,25 +8,32 @@ import {
 import { Stack, useRouter, useSegments } from 'expo-router';
 import * as SplashScreen from 'expo-splash-screen';
 import { StatusBar } from 'expo-status-bar';
-import React, { useCallback, useEffect, useState } from 'react';
+import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { Alert, AppState } from 'react-native';
 import { SafeAreaProvider } from 'react-native-safe-area-context';
 
 import { AppEntranceLoader } from '@/components/AppEntranceLoader';
 import { AppErrorBoundary } from '@/components/AppErrorBoundary';
 import { AppUpdateBanner } from '@/components/AppUpdateBanner';
+import { RemoteNoticeBanner } from '@/components/RemoteNoticeBanner';
 import { DesktopShell } from '@/components/desktop/DesktopShell';
 import { WebAlertHost } from '@/components/desktop/WebAlertHost';
 import { useIsDesktop } from '@/hooks/useIsDesktop';
+import {
+  installGlobalErrorHandlers,
+  startAnalyticsLoop,
+} from '@/services/analytics/eventLogger';
 import { startDeviceTelemetryLoop } from '@/services/telemetry/deviceTelemetryService';
 import { useAppUpdateStore } from '@/store/useAppUpdateStore';
 import { useAuthStore } from '@/store/useAuthStore';
 import { useDownloadStore } from '@/store/useDownloadStore';
 import { useLibraryStore } from '@/store/useLibraryStore';
 import { usePlayerStore } from '@/store/usePlayerStore';
+import { useRemoteConfigStore } from '@/store/useRemoteConfigStore';
 import { useAppTheme, useSettingsStore } from '@/store/useSettingsStore';
 
 SplashScreen.preventAutoHideAsync().catch(() => {});
+installGlobalErrorHandlers();
 
 const MIN_ENTRANCE_MS = 1200;
 const MAX_PRELOAD_WAIT_MS = 2800;
@@ -59,6 +66,8 @@ export default function RootLayout() {
   const onboarded = useSettingsStore((s) => s.profile.onboarded);
   const offlineOnly = useSettingsStore((s) => s.settings.offlineOnly);
   const checkUpdatesInBackground = useAppUpdateStore((s) => s.checkInBackground);
+  const updateStatus = useAppUpdateStore((s) => s.status);
+  const forceUpdate = useRemoteConfigStore((s) => s.config.forceUpdate);
   const theme = useAppTheme();
   const { isDesktop } = useIsDesktop();
 
@@ -76,6 +85,7 @@ export default function RootLayout() {
     async function boot() {
       try {
         await hydrateSettings();
+        await useRemoteConfigStore.getState().hydrate();
         await Promise.all([hydrateLibrary(), hydrateDownloads()]);
         await hydrateAuth();
         initAudio();
@@ -120,17 +130,49 @@ export default function RootLayout() {
     if (!storesReady || offlineOnly) return;
     checkUpdatesInBackground().catch(() => {});
     const stopTelemetry = startDeviceTelemetryLoop();
+    const stopAnalytics = startAnalyticsLoop();
+    const remote = useRemoteConfigStore.getState();
+    const previousApiUrl = remote.config.musicApiUrl;
+    remote
+      .refresh({ force: true })
+      .then((next) => {
+        // A new default music server from the dashboard: reload Home so it shows right away.
+        if (next.musicApiUrl !== previousApiUrl) {
+          useLibraryStore.getState().refreshDiscovery().catch(() => {});
+        }
+      })
+      .catch(() => {});
     const sub = AppState.addEventListener('change', (nextState) => {
       if (nextState === 'active') {
         checkUpdatesInBackground().catch(() => {});
         useAuthStore.getState().syncNow().catch(() => {});
+        useRemoteConfigStore.getState().refresh().catch(() => {});
       }
     });
     return () => {
       stopTelemetry();
+      stopAnalytics();
       sub.remove();
     };
   }, [storesReady, offlineOnly, checkUpdatesInBackground]);
+
+  // Dashboard "Force update": check once, and install any available update automatically.
+  const forceCheckedRef = useRef(false);
+  useEffect(() => {
+    if (!storesReady || offlineOnly || !forceUpdate) {
+      forceCheckedRef.current = false;
+      return;
+    }
+    if (updateStatus === 'available') {
+      useAppUpdateStore.getState().applyUpdate().catch(() => {});
+    } else if (
+      !forceCheckedRef.current &&
+      (updateStatus === 'idle' || updateStatus === 'up-to-date')
+    ) {
+      forceCheckedRef.current = true;
+      useAppUpdateStore.getState().checkManually().catch(() => {});
+    }
+  }, [storesReady, offlineOnly, forceUpdate, updateStatus]);
 
   const coreReady = fontsLoaded && storesReady;
   const preloadSettled = !isLoadingFeed && !isScanningDevice;
@@ -246,6 +288,7 @@ export default function RootLayout() {
       </AppErrorBoundary>
 
       {coreReady && entranceFinished && <AppUpdateBanner />}
+      {coreReady && entranceFinished && <RemoteNoticeBanner />}
       <WebAlertHost />
 
       {!entranceFinished && (
