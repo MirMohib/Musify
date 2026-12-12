@@ -523,6 +523,23 @@ grant execute on function public.admin_musify_analytics(integer) to service_role
 grant execute on function public.admin_musify_insights(integer) to service_role;
 grant execute on function public.admin_musify_health(integer) to service_role;
 
+-- ============================================================================
+-- 5. TABLE PERMISSIONS FOR THE DASHBOARD (service_role only)
+--    Newer Supabase projects don't grant table access automatically, so the
+--    dashboard's secret key gets "permission denied" without these.
+--    anon / authenticated get NO direct table access (the app uses the RPCs above).
+-- ============================================================================
+grant usage on schema public to service_role;
+grant select, insert, update, delete on table
+  public.musify_devices,
+  public.musify_device_daily,
+  public.musify_app_config,
+  public.musify_track_daily,
+  public.musify_search_daily,
+  public.musify_health_daily,
+  public.musify_error_reports
+to service_role;
+
 -- Optional housekeeping: keep 180 days of daily aggregates. Run manually or via pg_cron.
 -- delete from public.musify_device_daily where day < current_date - 180;
 -- delete from public.musify_track_daily  where day < current_date - 180;
